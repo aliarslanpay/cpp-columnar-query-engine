@@ -37,13 +37,14 @@ template <class P, ScanMode Mode>
 class CandidateScanner final : public BlockScanner {
  public:
   CandidateScanner(const ColumnStore& store, std::span<const BlockRange> ranges, const P& predicate,
-                   std::size_t largest_block)
+                   std::size_t largest_block, KernelSet kernels)
       : timestamps_(store.timestamps()),
         device_ids_(store.device_ids()),
         amounts_(store.amounts()),
         ranges_(ranges),
         predicate_(predicate),
-        largest_block_(largest_block) {}
+        largest_block_(largest_block),
+        kernels_(kernels) {}
 
   [[nodiscard]] std::size_t block_count() const noexcept override { return ranges_.size(); }
 
@@ -93,12 +94,12 @@ class CandidateScanner final : public BlockScanner {
 
   std::size_t select_block(BlockRange range, std::span<RowOffset> scratch) const noexcept {
     if constexpr (std::is_same_v<P, TimestampRange>) {
-      return select_range(timestamps_.subspan(range.begin, range.size()), predicate_.lo,
+      return select_range(kernels_, timestamps_.subspan(range.begin, range.size()), predicate_.lo,
                           predicate_.hi, scratch);
     } else {
       static_assert(std::is_same_v<P, DeviceEquals>);
-      return select_equals(device_ids_.subspan(range.begin, range.size()), predicate_.value,
-                           scratch);
+      return select_equals(kernels_, device_ids_.subspan(range.begin, range.size()),
+                           predicate_.value, scratch);
     }
   }
 
@@ -108,21 +109,37 @@ class CandidateScanner final : public BlockScanner {
   std::span<const BlockRange> ranges_;
   P predicate_;
   std::size_t largest_block_;
+  KernelSet kernels_;
 };
 
-void validate_scan_options(const ScanOptions& options) {
+// Validate all options and resolve the selection kernel before scanning any blocks.
+KernelSet validate_scan_options(const ScanOptions& options) {
   if (options.threads < 1) {
     throw std::invalid_argument("ScanOptions::threads must be >= 1");
   }
   if (options.mode != ScanMode::Fused && options.mode != ScanMode::SelectionVector) {
     throw std::invalid_argument("Unknown ScanMode");
   }
+  switch (options.kernels) {
+    case KernelChoice::Auto:
+      return options.mode == ScanMode::SelectionVector && avx2_supported() ? KernelSet::Avx2
+                                                                          : KernelSet::Scalar;
+    case KernelChoice::Scalar:
+      return KernelSet::Scalar;
+    case KernelChoice::Avx2:
+      if (!avx2_supported()) {
+        throw std::invalid_argument("ScanOptions::kernels requests unavailable AVX2");
+      }
+      return KernelSet::Avx2;
+  }
+  throw std::invalid_argument("Unknown KernelChoice");
 }
 
 // The candidate IDs come from this table's layout. Prepare row ranges before entering OpenMP.
 template <class Candidates>
 Execution scan_candidates(const ZoneMappedTable& table, const Predicate& predicate,
-                          const Candidates& candidates, const ScanOptions& options) {
+                          const Candidates& candidates, const ScanOptions& options,
+                          KernelSet kernels) {
   const BlockLayout& layout = table.zone_map().layout();
   std::vector<BlockRange> ranges;
   ranges.reserve(candidates.size());
@@ -140,11 +157,11 @@ Execution scan_candidates(const ZoneMappedTable& table, const Predicate& predica
         using P = std::decay_t<decltype(p)>;
         if (options.mode == ScanMode::Fused) {
           const CandidateScanner<P, ScanMode::Fused> scanner(table.store(), ranges, p,
-                                                             largest_block);
+                                                             largest_block, KernelSet::Scalar);
           return scan_blocks_parallel(scanner, options.threads);
         }
         const CandidateScanner<P, ScanMode::SelectionVector> scanner(table.store(), ranges, p,
-                                                                     largest_block);
+                                                                     largest_block, kernels);
         return scan_blocks_parallel(scanner, options.threads);
       },
       predicate);
@@ -274,13 +291,13 @@ Execution zone_map_scan(const ZoneMappedTable& table, const Query& query) {
 
 Execution zone_map_scan(const ZoneMappedTable& table, const Query& query,
                         const ScanOptions& options) {
-  validate_scan_options(options);
+  const KernelSet kernels = validate_scan_options(options);
   const auto candidates = table.zone_map().candidate_blocks(query.predicate);
-  return scan_candidates(table, query.predicate, candidates, options);
+  return scan_candidates(table, query.predicate, candidates, options, kernels);
 }
 
 Execution full_scan(const ZoneMappedTable& table, const Query& query, const ScanOptions& options) {
-  validate_scan_options(options);
+  const KernelSet kernels = validate_scan_options(options);
   const BlockLayout& layout = table.zone_map().layout();
   const std::size_t blocks = layout.block_count();
   if (options.mode == ScanMode::Fused && options.threads == 1) {
@@ -288,14 +305,15 @@ Execution full_scan(const ZoneMappedTable& table, const Query& query, const Scan
     return {result, {blocks, blocks, 0, layout.row_count(),
                      static_cast<std::uint64_t>(result.count)}};
   }
-  return scan_candidates(table, query.predicate, std::views::iota(std::size_t{0}, blocks), options);
+  return scan_candidates(table, query.predicate, std::views::iota(std::size_t{0}, blocks), options,
+                         kernels);
 }
 
 Execution index_scan(const IndexedTable& table, DeviceEquals predicate,
                      const ScanOptions& options) {
-  validate_scan_options(options);
+  const KernelSet kernels = validate_scan_options(options);
   const auto candidates = table.device_index().candidate_blocks(predicate.value);
-  return scan_candidates(table.table(), predicate, candidates, options);
+  return scan_candidates(table.table(), predicate, candidates, options, kernels);
 }
 
 AutoExecution auto_scan(const IndexedTable& indexed, const Query& query, int max_threads) {
@@ -321,9 +339,11 @@ AutoExecution auto_scan(const IndexedTable& indexed, const Query& query, int max
     case ScanStrategy::Full:
       return {full_scan(table, query, options), plan};
     case ScanStrategy::ZoneMap:
-      return {scan_candidates(table, query.predicate, zone_candidates, options), plan};
+      return {scan_candidates(table, query.predicate, zone_candidates, options, KernelSet::Scalar),
+              plan};
     case ScanStrategy::Index:
-      return {scan_candidates(table, query.predicate, index_candidates, options), plan};
+      return {scan_candidates(table, query.predicate, index_candidates, options, KernelSet::Scalar),
+              plan};
   }
   throw std::logic_error("Unknown scan strategy");
 }

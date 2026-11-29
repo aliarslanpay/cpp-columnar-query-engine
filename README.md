@@ -18,7 +18,8 @@ conditions.
   - zone-map scans that skip blocks whose per-block min/max cannot match;
   - index scans that read only the blocks a device block index lists for a device;
   - fused (filter and aggregate in one loop) and selection-vector (filter to row offsets, then
-    aggregate) block kernels, both scalar C++;
+    aggregate) block scans; the selection-vector filters have scalar and AVX2 versions, chosen
+    at run time;
   - OpenMP block-parallel scans with per-thread partial results;
   - an automatic mode that picks full, zone-map or index scan and a worker count from
     candidate-block counts with a calibrated heuristic cost model.
@@ -29,8 +30,8 @@ conditions.
 
 It is not a database and makes no production-readiness claim. There is no SQL parser, no joins,
 no `GROUP BY`, no NULLs, no floating-point columns, no updates or deletes, no persistence, no
-concurrent writes (append is exclusive), no distributed execution and no hand-written SIMD
-kernels. No continuous-integration setup is included, so no hosted CI result is claimed.
+concurrent writes (append is exclusive), and no distributed execution. No continuous-integration
+setup is included, so no hosted CI result is claimed.
 
 ## Build and test from a clean clone
 
@@ -68,6 +69,21 @@ Every preset builds the project code with `-Wall -Wextra -Wpedantic -Wshadow -Wc
 -Werror` and writes to `build/<preset>`. The `tsan` preset adds five OpenMP/ThreadSanitizer
 control checks built from four small programs. One program contains a deliberate data race;
 its check passes only if ThreadSanitizer reports that race.
+
+The build option `CQE_AVX2` defaults to `ON`. Set `-DCQE_AVX2=OFF` at configure time for a
+scalar-only build. To record the environment from the release build under WSL, run these
+commands from the repository root:
+
+```bash
+git_commit=$(git rev-parse HEAD)
+git_status=$(git -c core.filemode=false status --porcelain)
+git_dirty=false
+if [ -n "$git_status" ]; then
+  git_dirty=true
+fi
+build/release/cqe_environment --git-commit "$git_commit" --git-dirty "$git_dirty" \
+  > results/environment.json
+```
 
 ## Usage example
 
@@ -174,8 +190,10 @@ nanoseconds per query:
 - A single table with three integer columns, a single typed predicate per query, and only
   `COUNT(*)` and `SUM(amount)`.
 - In memory only. Appends are exclusive: no reader may use the table during an append.
-- Scalar kernels only. What machine code the compiler generates (branches, vector instructions)
-  has not been inspected and is not claimed.
+- Selection-vector filters use AVX2 when available and fall back to scalar otherwise.
+  Set `ScanOptions::kernels` to `KernelChoice::Scalar` to force scalar filters for one call.
+  Fused loops and `sum_selected` are scalar C++. What machine code the compiler generates for
+  them (branches, vector instructions) has not been inspected and is not claimed.
 - The cost-model coefficients were fitted on one machine for fused scans, warm caches and
   1,024-row blocks.
 - Measurements use small warm fixtures on a WSL2 virtual machine. They describe this setup and
@@ -185,7 +203,7 @@ nanoseconds per query:
 
 ## Not done
 
-- AVX2 or other SIMD filter kernels and runtime dispatch.
+- Scalar-vs-AVX2 filter timing.
 - A row-store vs column-store benchmark, a selectivity sweep, the ordering comparison beyond one
   predicate and one run, Zipf-distributed equality benchmarks, thread scaling beyond the
   calibration fixture, an independent evaluation of the automatic strategy choice, and runs at

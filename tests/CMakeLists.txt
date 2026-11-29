@@ -21,6 +21,7 @@ add_executable(cqe_tests
   test_equivalence.cpp
   test_fixtures.cpp
   test_kernels.cpp
+  test_kernels_avx2.cpp
   test_row_store.cpp
   test_strategy.cpp
   test_sum_bound.cpp
@@ -47,5 +48,18 @@ target_link_libraries(cqe_append_allocation_tests PRIVATE cqe cqe_warnings GTest
 include(GoogleTest)
 gtest_discover_tests(cqe_append_allocation_tests DISCOVERY_MODE PRE_TEST)
 gtest_discover_tests(cqe_tests DISCOVERY_MODE PRE_TEST NO_PRETTY_VALUES)
+
+# StrategyExecution.RejectsAvx2WithoutSupport can only run where AVX2 is unavailable, so it is
+# registered only in builds with CQE_AVX2=OFF.
+set(cqe_parallel_test_filter "*")
+if(CQE_AVX2)
+  set(cqe_parallel_test_filter "*-StrategyExecution.RejectsAvx2WithoutSupport")
+endif()
 gtest_discover_tests(cqe_parallel_tests DISCOVERY_MODE PRE_TEST NO_PRETTY_VALUES
+  TEST_FILTER "${cqe_parallel_test_filter}"
   PROPERTIES LABELS openmp)
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME cqe_environment.smoke
+  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/check_environment.py"
+          $<TARGET_FILE:cqe_environment>)

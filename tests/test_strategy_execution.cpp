@@ -8,6 +8,7 @@
 
 #include "cqe/dataset.hpp"
 #include "cqe/executor.hpp"
+#include "cqe/kernels.hpp"
 #include "cqe/reference.hpp"
 #include "test_util.hpp"
 #include "zone_test_util.hpp"
@@ -46,18 +47,55 @@ TEST(IndexScan, EmptyTableAndAbsentDevice) {
   EXPECT_EQ(index_scan(table, DeviceEquals{6}), (Execution{{}, stats(4, 0, 4, 0, 0)}));
 }
 
-TEST(IndexScan, MatchesReferenceAcrossOrderingsAndDistributions) {
+template <class Scan>
+void expect_selection_modes_match(Scan scan, QueryResult reference) {
+  const Execution baseline = scan(ScanOptions{ScanMode::Fused, 1});
+  EXPECT_EQ(baseline.result, reference);
+  const bool has_avx2 = avx2_supported();
+  for (const int threads : {1, 2, 4, 8}) {
+    for (const auto kernels : {KernelChoice::Scalar, KernelChoice::Avx2, KernelChoice::Auto}) {
+      if (kernels == KernelChoice::Avx2 && !has_avx2) {
+        continue;
+      }
+      const ScanOptions options{ScanMode::SelectionVector, threads, kernels};
+      EXPECT_EQ(scan(options), baseline)
+          << "threads=" << threads << " kernel choice=" << ::testing::PrintToString(kernels);
+    }
+  }
+}
+
+TEST(StrategyExecution, FullAndIndexScansMatchAcrossSeedsOrderingsAndDistributions) {
   GeneratorConfig config;
   config.row_count = 1'031;
   config.device_count = 11;
-  for (const auto distribution : {DeviceDistribution::Uniform, DeviceDistribution::Zipf}) {
-    config.device_distribution = distribution;
-    for (const auto ordering : {Ordering::TimeSorted, Ordering::Shuffled, Ordering::DeviceSorted}) {
-      const auto rows = generate_events(config, ordering);
-      const IndexedTable table{ZoneMappedTable{rows, 128}};
-      for (std::int32_t id = -1; id <= config.device_count; ++id) {
-        ASSERT_EQ(index_scan(table, DeviceEquals{id}).result, reference_evaluate(rows, device(id)))
-            << to_string(distribution) << ", " << to_string(ordering) << ", device=" << id;
+  for (const std::uint64_t seed : {1U, 2U, 7U}) {
+    config.seed = seed;
+    for (const auto distribution : {DeviceDistribution::Uniform, DeviceDistribution::Zipf}) {
+      config.device_distribution = distribution;
+      for (const auto ordering :
+           {Ordering::TimeSorted, Ordering::Shuffled, Ordering::DeviceSorted}) {
+        SCOPED_TRACE(::testing::Message() << "seed=" << seed << " " << to_string(distribution)
+                                         << " " << to_string(ordering));
+        const auto rows = generate_events(config, ordering);
+        const IndexedTable table{ZoneMappedTable{rows, 128}};
+        for (std::int32_t id = -1; id <= config.device_count; ++id) {
+          SCOPED_TRACE(::testing::Message() << "device=" << id);
+          const Query query = device(id);
+          const QueryResult reference = reference_evaluate(rows, query);
+          expect_selection_modes_match(
+              [&](const ScanOptions& options) {
+                return index_scan(table, DeviceEquals{id}, options);
+              },
+              reference);
+          expect_selection_modes_match(
+              [&](const ScanOptions& options) { return full_scan(table.table(), query, options); },
+              reference);
+        }
+        const auto timestamp = rows.back().timestamp;
+        const Query query = range(timestamp, timestamp);
+        expect_selection_modes_match(
+            [&](const ScanOptions& options) { return full_scan(table.table(), query, options); },
+            reference_evaluate(rows, query));
       }
     }
   }
@@ -93,6 +131,25 @@ TEST(StrategyExecution, RejectsInvalidOptionsEvenOnEmptyTables) {
   EXPECT_THROW((void)index_scan(table, DeviceEquals{7}, invalid_mode), std::invalid_argument);
   EXPECT_THROW((void)full_scan(table.table(), device(7), invalid_mode), std::invalid_argument);
   EXPECT_THROW((void)auto_scan(table, device(7), 0), std::invalid_argument);
+}
+
+void expect_kernel_request_rejected(KernelChoice kernels) {
+  const IndexedTable table{ZoneMappedTable{{}, 3}};
+  for (const auto mode : {ScanMode::Fused, ScanMode::SelectionVector}) {
+    const ScanOptions options{mode, 1, kernels};
+    EXPECT_THROW((void)zone_map_scan(table.table(), device(7), options), std::invalid_argument);
+    EXPECT_THROW((void)full_scan(table.table(), device(7), options), std::invalid_argument);
+    EXPECT_THROW((void)index_scan(table, DeviceEquals{7}, options), std::invalid_argument);
+  }
+}
+
+TEST(StrategyExecution, RejectsUnknownKernelChoice) {
+  expect_kernel_request_rejected(static_cast<KernelChoice>(-1));
+}
+
+TEST(StrategyExecution, RejectsAvx2WithoutSupport) {
+  if (avx2_supported()) GTEST_SKIP() << "AVX2 is supported";
+  expect_kernel_request_rejected(KernelChoice::Avx2);
 }
 
 TEST(AutoScan, UsesZoneMapForAnEmptyRange) {

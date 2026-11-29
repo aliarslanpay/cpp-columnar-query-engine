@@ -1,5 +1,5 @@
-// Zone-map scan through the ScanOptions overload: every mode and thread count must give the same
-// result and statistics as the two-argument serial fused baseline, and equal the reference.
+// Every valid ScanOptions combination must give the same result and statistics as the
+// two-argument serial fused baseline, and equal the reference.
 
 #include <gtest/gtest.h>
 
@@ -13,6 +13,7 @@
 
 #include "cqe/dataset.hpp"
 #include "cqe/executor.hpp"
+#include "cqe/kernels.hpp"
 #include "cqe/reference.hpp"
 #include "cqe/zone_mapped_table.hpp"
 #include "test_util.hpp"
@@ -29,28 +30,28 @@ using test::stats;
 
 constexpr std::array<int, 4> kThreadCounts = {1, 2, 4, 8};
 
-const char* mode_name(ScanMode mode) {
-  return mode == ScanMode::Fused ? "fused" : "selection_vector";
-}
-
-// Checks one query in every mode and thread count against the baseline and the reference, and
-// checks that Fused and SelectionVector agree for each thread count. Returns the baseline.
+// Checks one query in every mode, thread count and available kernel against the baseline and
+// the reference. Returns the baseline.
 Execution expect_all_modes_and_threads_agree(const std::vector<Event>& rows,
                                              const ZoneMappedTable& table, const Query& query) {
   const Execution baseline = zone_map_scan(table, query);
   EXPECT_EQ(baseline.result, reference_evaluate(rows, query)) << ::testing::PrintToString(query);
   test::expect_stats_invariants(baseline, table, query);
   test::expect_no_false_negatives(rows, table, query);
+  const bool has_avx2 = avx2_supported();
   for (const int threads : kThreadCounts) {
+    SCOPED_TRACE(::testing::Message() << "threads=" << threads << " "
+                                     << ::testing::PrintToString(query));
     const Execution fused = zone_map_scan(table, query, ScanOptions{ScanMode::Fused, threads});
-    const Execution selection =
-        zone_map_scan(table, query, ScanOptions{ScanMode::SelectionVector, threads});
-    for (const auto& [mode, execution] : {std::pair{ScanMode::Fused, fused},
-                                          std::pair{ScanMode::SelectionVector, selection}}) {
-      EXPECT_EQ(execution, baseline)
-          << mode_name(mode) << ", threads " << threads << ", " << ::testing::PrintToString(query);
+    EXPECT_EQ(fused, baseline);
+    for (const auto kernels : {KernelChoice::Scalar, KernelChoice::Avx2, KernelChoice::Auto}) {
+      if (kernels == KernelChoice::Avx2 && !has_avx2) {
+        continue;
+      }
+      const ScanOptions options{ScanMode::SelectionVector, threads, kernels};
+      const Execution selection = zone_map_scan(table, query, options);
+      EXPECT_EQ(selection, baseline) << "kernel choice " << ::testing::PrintToString(kernels);
     }
-    EXPECT_EQ(fused, selection) << "threads " << threads << ", " << ::testing::PrintToString(query);
   }
   return baseline;
 }
@@ -117,7 +118,7 @@ constexpr std::size_t kQueriesPerDataset = 100;
 
 class ParallelZoneMapScanEquivalence : public ::testing::TestWithParam<ParallelParam> {};
 
-TEST_P(ParallelZoneMapScanEquivalence, EveryModeAndThreadCountMatchesTheBaseline) {
+TEST_P(ParallelZoneMapScanEquivalence, EveryModeThreadCountAndKernelMatchesTheBaseline) {
   const auto [seed, row_count, ordering, distribution, capacity] = GetParam();
   GeneratorConfig config;
   config.row_count = row_count;

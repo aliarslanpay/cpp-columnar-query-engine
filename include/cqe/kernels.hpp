@@ -32,6 +32,28 @@ inline constexpr std::uint64_t kMaxSelectableRows = std::uint64_t{1} << 32;
 [[nodiscard]] std::size_t select_equals(std::span<const std::int32_t> column, std::int32_t value,
                                         std::span<RowOffset> out) noexcept;
 
+enum class KernelSet { Scalar, Avx2 };
+
+// True if the library was built with the AVX2 selection kernels.
+[[nodiscard]] bool avx2_compiled() noexcept;
+// True if AVX2 kernels were built and the running CPU supports them. The result is cached.
+[[nodiscard]] bool avx2_supported() noexcept;
+
+// AVX2 selection kernels, with the same contract as the scalar kernels.
+// Additional precondition: avx2_supported().
+[[nodiscard]] std::size_t select_range_avx2(std::span<const std::int64_t> column, std::int64_t lo,
+                                            std::int64_t hi, std::span<RowOffset> out) noexcept;
+[[nodiscard]] std::size_t select_equals_avx2(std::span<const std::int32_t> column,
+                                             std::int32_t value, std::span<RowOffset> out) noexcept;
+
+// Selection using the given kernel set, with the same contract as the scalar kernels.
+// Additional precondition: set == KernelSet::Scalar or avx2_supported().
+[[nodiscard]] std::size_t select_range(KernelSet set, std::span<const std::int64_t> column,
+                                       std::int64_t lo, std::int64_t hi,
+                                       std::span<RowOffset> out) noexcept;
+[[nodiscard]] std::size_t select_equals(KernelSet set, std::span<const std::int32_t> column,
+                                        std::int32_t value, std::span<RowOffset> out) noexcept;
+
 // Late materialization: the sum of column[s] over the offsets s in `selection`, reading the
 // column only at those offsets.
 // Precondition: every s in `selection` is < column.size(). A selection produced by the kernels

@@ -15,6 +15,7 @@ option(CQE_BUILD_APPEND_BENCHMARK "Build the append maintenance benchmark" OFF)
 option(CQE_BUILD_ORDERING_BENCHMARK "Build the clustered vs shuffled pruning benchmark" OFF)
 option(CQE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors in project targets" OFF)
 option(CQE_OPENMP "Build parallel execution with OpenMP" ON)
+option(CQE_AVX2 "Build the AVX2 selection kernels with runtime dispatch" ON)
 option(CQE_OMP_TSAN_CHECKS
   "Build the ThreadSanitizer + OpenMP control programs (for the tsan preset)" OFF)
 
@@ -52,6 +53,27 @@ target_link_libraries(cqe PRIVATE cqe_warnings)
 if(CQE_OPENMP)
   target_link_libraries(cqe PRIVATE OpenMP::OpenMP_CXX)
 endif()
+
+if(CQE_AVX2)
+  target_sources(cqe PRIVATE src/kernels_avx2.cpp)
+  set_source_files_properties(src/kernels_avx2.cpp PROPERTIES COMPILE_OPTIONS -mavx2)
+  set_source_files_properties(src/kernels.cpp PROPERTIES COMPILE_DEFINITIONS CQE_HAVE_AVX2)
+endif()
+
+add_executable(cqe_environment bench/environment.cpp)
+target_link_libraries(cqe_environment PRIVATE cqe cqe_warnings)
+if(CQE_OPENMP)
+  target_link_libraries(cqe_environment PRIVATE OpenMP::OpenMP_CXX)
+endif()
+string(TOUPPER "${CMAKE_BUILD_TYPE}" cqe_config)
+string(STRIP "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${cqe_config}}" cqe_environment_flags)
+string(REPLACE "\\" "\\\\" cqe_environment_flags "${cqe_environment_flags}")
+string(REPLACE "\"" "\\\"" cqe_environment_flags "${cqe_environment_flags}")
+string(REPLACE ";" "\\;" cqe_environment_flags "${cqe_environment_flags}")
+target_compile_definitions(cqe_environment PRIVATE
+  "CQE_ENV_BUILD_TYPE=\"${CMAKE_BUILD_TYPE}\""
+  "CQE_ENV_CXX_FLAGS=\"${cqe_environment_flags}\""
+  "CQE_ENV_LTO=$<BOOL:${CMAKE_INTERPROCEDURAL_OPTIMIZATION}>")
 
 if(CQE_BUILD_CALIBRATION)
   add_executable(cqe_calibrate bench/calibrate.cpp)
