@@ -13,6 +13,7 @@ FetchContent_Declare(googletest
 FetchContent_MakeAvailable(googletest)
 
 add_executable(cqe_tests
+  test_bench_harness.cpp
   test_block_index.cpp
   test_block_layout.cpp
   test_block_skip.cpp
@@ -27,7 +28,7 @@ add_executable(cqe_tests
   test_sum_bound.cpp
   test_zone_map.cpp
   test_zone_map_scan.cpp)
-target_link_libraries(cqe_tests PRIVATE cqe cqe_warnings GTest::gtest_main)
+target_link_libraries(cqe_tests PRIVATE cqe_bench_support cqe_warnings GTest::gtest_main)
 
 # Tests that run code in OpenMP parallel regions. A separate executable with the `openmp` label,
 # so a preset can include or exclude them as a group.
@@ -60,6 +61,15 @@ gtest_discover_tests(cqe_parallel_tests DISCOVERY_MODE PRE_TEST NO_PRETTY_VALUES
   PROPERTIES LABELS openmp)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME bench.analyze
+  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_analyze.py")
+add_test(NAME bench.run_script
+  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_run_benchmarks.py")
+if(CQE_BUILD_BENCHMARKS)
+  add_test(NAME bench.smoke
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_analyze.py"
+            --smoke $<TARGET_FILE:cqe_bench>)
+endif()
 add_test(NAME cqe_environment.smoke
   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/check_environment.py"
           $<TARGET_FILE:cqe_environment>)

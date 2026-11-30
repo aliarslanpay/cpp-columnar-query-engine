@@ -208,6 +208,4 @@ nanoseconds per query:
   predicate and one run, Zipf-distributed equality benchmarks, thread scaling beyond the
   calibration fixture, an independent evaluation of the automatic strategy choice, and runs at
   other table sizes or block capacities.
-- An environment record written by the benchmarks themselves, and a check that per-query times
-  agree when the repetition count is doubled.
 - Updates, deletes, persistence, SQL and multi-predicate queries (out of scope).

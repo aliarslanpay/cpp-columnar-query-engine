@@ -10,6 +10,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 option(CQE_BUILD_TESTS "Build the test suite" ON)
+option(CQE_BUILD_BENCHMARKS "Build the cqe_bench benchmark program" OFF)
 option(CQE_BUILD_CALIBRATION "Build the scan calibration microbenchmark" OFF)
 option(CQE_BUILD_APPEND_BENCHMARK "Build the append maintenance benchmark" OFF)
 option(CQE_BUILD_ORDERING_BENCHMARK "Build the clustered vs shuffled pruning benchmark" OFF)
@@ -60,20 +61,29 @@ if(CQE_AVX2)
   set_source_files_properties(src/kernels.cpp PROPERTIES COMPILE_DEFINITIONS CQE_HAVE_AVX2)
 endif()
 
-add_executable(cqe_environment bench/environment.cpp)
-target_link_libraries(cqe_environment PRIVATE cqe cqe_warnings)
+add_library(cqe_bench_support STATIC bench/harness.cpp bench/environment_record.cpp)
+target_include_directories(cqe_bench_support PUBLIC ${PROJECT_SOURCE_DIR}/bench)
+target_link_libraries(cqe_bench_support PUBLIC cqe PRIVATE cqe_warnings)
 if(CQE_OPENMP)
-  target_link_libraries(cqe_environment PRIVATE OpenMP::OpenMP_CXX)
+  target_link_libraries(cqe_bench_support PRIVATE OpenMP::OpenMP_CXX)
 endif()
 string(TOUPPER "${CMAKE_BUILD_TYPE}" cqe_config)
 string(STRIP "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${cqe_config}}" cqe_environment_flags)
 string(REPLACE "\\" "\\\\" cqe_environment_flags "${cqe_environment_flags}")
 string(REPLACE "\"" "\\\"" cqe_environment_flags "${cqe_environment_flags}")
 string(REPLACE ";" "\\;" cqe_environment_flags "${cqe_environment_flags}")
-target_compile_definitions(cqe_environment PRIVATE
+target_compile_definitions(cqe_bench_support PRIVATE
   "CQE_ENV_BUILD_TYPE=\"${CMAKE_BUILD_TYPE}\""
   "CQE_ENV_CXX_FLAGS=\"${cqe_environment_flags}\""
   "CQE_ENV_LTO=$<BOOL:${CMAKE_INTERPROCEDURAL_OPTIMIZATION}>")
+
+add_executable(cqe_environment bench/environment.cpp)
+target_link_libraries(cqe_environment PRIVATE cqe_bench_support cqe_warnings)
+
+if(CQE_BUILD_BENCHMARKS)
+  add_executable(cqe_bench bench/bench_main.cpp)
+  target_link_libraries(cqe_bench PRIVATE cqe_bench_support cqe_warnings)
+endif()
 
 if(CQE_BUILD_CALIBRATION)
   add_executable(cqe_calibrate bench/calibrate.cpp)
