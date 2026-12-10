@@ -280,8 +280,6 @@ objects. Callers that need postings across an append must copy them.
 
 ## Not done
 
-- Scalar-vs-AVX2 filter timing.
 - Multi-predicate queries, other aggregates, updates, deletes, persistence and SQL.
 - Concurrent appends or reads during an append.
-- A selector evaluated on fixtures other than its fitting fixture, or calibrated for other block
-  capacities and machines.
+- Selector calibration for other block capacities and machines.

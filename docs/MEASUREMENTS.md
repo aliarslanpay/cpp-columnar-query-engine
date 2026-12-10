@@ -1,30 +1,562 @@
 # Measurements
 
-Every number in this document comes from a raw file in [results/](../results/), except the
-environment values and the compile line, which were read as described below. The tables are
-printed by
-`python3 bench/summarize_results.py`, and the cost-model coefficients by
-`python3 bench/fit_costs.py results/scan-calibration.csv`, both from the committed files. The
-measurements describe one machine, warm caches and small fixtures. They are not general
-performance claims, and no minimum speedup is expected or claimed.
-
 ## What was measured, and what was not
 
-Measured:
+Phase 7 compares row and column layouts, full and pruned scans, equality indexes, execution
+modes, selection kernels and worker counts. It also tests the fitted selector on separate data.
+The v0.1 sections retain the original calibration, discovery, index build, ordering and append
+results. Experiment 7 uses the existing append measurement.
 
-- forced full, zone-map and index scans, the two candidate-discovery steps and the automatic
-  mode, at worker budgets 1, 2, 4 and 8, on one time-ordered fixture (`bench/calibrate.cpp`);
-- the device index's build time and logical size on that fixture;
-- append with incremental maintenance against a full rebuild (`bench/bench_append.cpp`);
-- one narrow timestamp range over the same generated rows in time-sorted (clustered) and
-  shuffled order, serial full and zone-map scans only (`bench/bench_ordering.cpp`).
+Both studies used warm data on one WSL2 machine. Cold-cache behaviour, other machines and
+selector calibration at other block capacities remain unmeasured. No minimum speedup is assumed.
 
-Not measured: the row store against the column store, selection-vector against fused execution,
-a selectivity sweep, other orderings or predicates in the ordering experiment, Zipf-distributed
-equality, other table sizes or block capacities, cold caches, and the automatic mode on any
-fixture other than the one its cost model was fitted on.
+## Phase 7
 
-## Environment
+### Conditions and source
+
+The operator recorded the following conditions manually: laptop on AC power, Windows power plan
+`High performance`, other applications closed.
+
+The environment records agree across both runs. Each raw CSV has a sibling `.environment.json`,
+for example `results/phase7/r-first/exp2-1048576-1024.environment.json`. All record commit
+`4c43b040155998621c126ed5c6b6f24d7fb6ccc1` and `git_dirty=false`.
+
+The CPU model is 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz, with 16 logical CPUs and 8,001,404
+KiB of memory visible to WSL2 (7,813.87 MiB). The v0.1 table reported 7,813 whole MiB. The kernel
+is `6.18.58.1-microsoft-standard-WSL2`. The CPU, logical CPU count, kernel and Clang version agree
+with v0.1. The final JSON records the kernel, without a distro version, swap size or physical core
+count.
+
+The compiler was Clang 18.1.3 (1ubuntu1). The Release flags were `-O3 -DNDEBUG`, with LTO
+disabled. Only `src/kernels_avx2.cpp` used `-mavx2`. AVX2 was compiled and supported. OpenMP was
+enabled with `OMP_NUM_THREADS=8`, `OMP_PROC_BIND=close`, `OMP_PLACES=cores` and
+`OMP_DYNAMIC=FALSE`. The runtime reported a maximum of 8 threads.
+
+### Commands, raw files and timing
+
+Run from a clean checkout of the measured commit with an unused final destination.
+
+```bash
+export CMAKE_BUILD_PARALLEL_LEVEL=2
+bench/run_benchmarks.sh --final
+p=results/phase7
+python3 bench/analyze.py "$p"/r-first/*.csv --plots "$p"/plots > "$p/r-first/analysis.txt"
+python3 bench/analyze.py "$p"/2r-first/*.csv > "$p/2r-first/analysis.txt"
+```
+
+[Primary tables](../results/phase7/r-first/analysis.txt) and
+[repeat tables](../results/phase7/2r-first/analysis.txt) contain every query configuration.
+The file names in each section are relative to the indicated run in `results/phase7/`.
+Each run contains 1,836 verified query configurations, 18,360 samples and 70 separate build records.
+The JSON command lines retain the relative temporary output directory used before publication.
+The [plots](../results/phase7/plots/) show primary medians and sample ranges.
+
+Each warm-up compares COUNT and SUM with the reference. For isolated selection kernels it
+checks the offsets against the scalar kernel and the count against a direct count. Each
+`benchmark.stderr.log` contains the verification and repetition flag for every configuration.
+Generation, store construction and index construction have separate `build_stage` rows with
+one elapsed time per build. They are excluded from query times.
+
+The steady clock measures batches. After warm-up, r doubles until a batch takes at least 5 ms.
+Each of five pairs then measures r and 2r calls, starting with r in the primary run and 2r in
+the repeat. Every call uses a compiler barrier and contributes to the checksum. The v0.1
+scan harness measured only the r samples. Phase 7 records the environment per invocation.
+
+The experiment tables below use the primary analysis command above. Query time is the r median
+in microseconds, with [min, max] over its five samples. Values are rounded for display. Rel. is
+median time divided by the matched baseline median in the same CSV. Values above one are slower.
+Only ratios printed by the analyzer for equal results are shown. Total M/s uses table rows per
+second in millions. Exam. M/s counts only examined rows per second in millions. A pruned scan
+can have high total throughput while examining zero rows. Target and actual matches are shown
+as percentages of all input rows. A dash in Target means the device role sets no numeric target.
+
+For the time-sorted, uniform dataset in r-first/exp6-1048576-1024.csv, generation took 28.33 ms,
+building the zone-mapped column table took 17.38 ms, and adding the index took 104.48 ms. These
+are individual build observations. Read the stage name and elapsed nanoseconds with:
+
+```bash
+awk -F, '$4=="time_sorted" && $5=="uniform" && $14=="build" {print $35, $28}' \
+  results/phase7/r-first/exp6-1048576-1024.csv
+```
+
+### Experiment 1. Row and column full scans
+
+Uniform devices in timestamp order, capacity 1,024 and one worker. Both layouts scan all rows.
+Narrow and wide are timestamp ranges, and common is device equality. The row store is the
+baseline.
+
+Between runs, the absolute change in the r median across these configurations was 35.98% at the
+median and 69.49% at p90.
+
+1,048,576 rows.
+
+Raw file in `r-first/`: `exp1-1048576-1024.csv`. Use the primary analysis command above.
+
+| Query | Path | Target % | Actual % | us [min, max] | Total M/s | Exam. M/s | Rel. |
+|---|---|---:|---:|---:|---:|---:|---:|
+| narrow | row | 1 | 1.00012 | 1516 [1509, 1626] | 691.7 | 691.7 | 1 |
+| narrow | column | 1 | 1.00012 | 762 [754, 820] | 1376 | 1376 | 0.5028 |
+| wide | row | 50 | 50 | 1736 [1524, 1862] | 604.1 | 604.1 | 1 |
+| wide | column | 50 | 50 | 1010 [917, 1082] | 1038 | 1038 | 0.5822 |
+| common | row | - | 0.110245 | 2021 [1929, 2097] | 518.9 | 518.9 | 1 |
+| common | column | - | 0.110245 | 709 [700, 727] | 1479 | 1479 | 0.3509 |
+
+10,485,760 rows.
+
+Raw file in `r-first/`: `exp1-10485760-1024.csv`. Use the primary analysis command above.
+
+| Query | Path | Target % | Actual % | us [min, max] | Total M/s | Exam. M/s | Rel. |
+|---|---|---:|---:|---:|---:|---:|---:|
+| narrow | row | 1 | 1.00001 | 21520 [20810, 29268] | 487.3 | 487.3 | 1 |
+| narrow | column | 1 | 1.00001 | 9768 [9263, 10797] | 1073 | 1073 | 0.4539 |
+| wide | row | 50 | 50 | 17751 [17418, 20435] | 590.7 | 590.7 | 1 |
+| wide | column | 50 | 50 | 10310 [9972, 12603] | 1017 | 1017 | 0.5808 |
+| common | row | - | 0.103025 | 16718 [15969, 17730] | 627.2 | 627.2 | 1 |
+| common | column | - | 0.103025 | 10475 [8144, 11605] | 1001 | 1001 | 0.6266 |
+
+The primary column median was lower for every tested query at both sizes. For common equality
+the time ratio changed from 0.351 at 1,048,576 rows to 0.627 at 10,485,760 rows. Both layouts
+examined the same number of rows.
+
+### Experiment 2. Selectivity and ordering
+
+Uniform devices, one worker and serial fused scans. Time and shuffle denote timestamp order and a
+seeded permutation of the same rows. Full scan is the baseline. The main table gives the full
+sweep. The other sizes show the narrow range in both orderings.
+
+Between runs, the absolute change in the r median across these configurations was 17.66% at the
+median and 62.05% at p90.
+
+1,048,576 rows, capacity 1,024. Query denotes ordering.
+
+Raw file in `r-first/`: `exp2-1048576-1024.csv`. Use the primary analysis command above.
+
+| Query | Path | Target % | Actual % | us [min, max] | Total M/s | Exam. M/s | Rel. |
+|---|---|---:|---:|---:|---:|---:|---:|
+| time | full | 0 | 0 | 807 [793, 835] | 1300 | 1300 | 1 |
+| time | zone | 0 | 0 | 1.65 [1.6, 1.7] | 6.347e+05 | 0 | 0.002048 |
+| time | full | 0.1 | 0.10004 | 756 [753, 796] | 1387 | 1387 | 1 |
+| time | zone | 0.1 | 0.10004 | 3.26 [3.19, 3.42] | 3.212e+05 | 627.3 | 0.004319 |
+| time | full | 1 | 1.00012 | 868 [811, 891] | 1208 | 1208 | 1 |
+| time | zone | 1 | 1.00012 | 11.57 [11.41, 11.79] | 9.061e+04 | 973.4 | 0.01333 |
+| time | full | 10 | 10 | 854 [836, 891] | 1228 | 1228 | 1 |
+| time | zone | 10 | 10 | 92.67 [91.66, 112] | 1.131e+04 | 1138 | 0.1085 |
+| time | full | 50 | 50 | 817 [795, 823] | 1284 | 1284 | 1 |
+| time | zone | 50 | 50 | 427 [413, 713] | 2454 | 1229 | 0.5232 |
+| time | full | 100 | 100 | 910 [892, 939] | 1152 | 1152 | 1 |
+| time | zone | 100 | 100 | 935 [897, 1002] | 1122 | 1122 | 1.027 |
+| shuffle | full | 0 | 0 | 812 [810, 820] | 1291 | 1291 | 1 |
+| shuffle | zone | 0 | 0 | 1.66 [1.65, 1.77] | 6.308e+05 | 0 | 0.002047 |
+| shuffle | full | 0.1 | 0.10004 | 1066 [835, 1551] | 984.1 | 984.1 | 1 |
+| shuffle | zone | 0.1 | 0.10004 | 838 [828, 871] | 1251 | 1251 | 0.7866 |
+| shuffle | full | 1 | 1.00012 | 936 [876, 974] | 1120 | 1120 | 1 |
+| shuffle | zone | 1 | 1.00012 | 1007 [892, 1091] | 1041 | 1041 | 1.076 |
+| shuffle | full | 10 | 10 | 1636 [1552, 1731] | 641 | 641 | 1 |
+| shuffle | zone | 10 | 10 | 1773 [1680, 1889] | 591.3 | 591.3 | 1.084 |
+| shuffle | full | 50 | 50 | 4365 [4279, 4482] | 240.2 | 240.2 | 1 |
+| shuffle | zone | 50 | 50 | 3976 [3910, 4309] | 263.8 | 263.8 | 0.9108 |
+| shuffle | full | 100 | 100 | 866 [827, 949] | 1211 | 1211 | 1 |
+| shuffle | zone | 100 | 100 | 847 [815, 1240] | 1238 | 1238 | 0.978 |
+
+10,485,760 rows, capacity 1,024. Query denotes ordering.
+
+Raw file in `r-first/`: `exp2-10485760-1024.csv`. Use the primary analysis command above.
+
+| Query | Path | Target % | Actual % | us [min, max] | Total M/s | Exam. M/s | Rel. |
+|---|---|---:|---:|---:|---:|---:|---:|
+| time | full | 0.1 | 0.100002 | 9671 [9599, 10339] | 1084 | 1084 | 1 |
+| time | zone | 0.1 | 0.100002 | 25.07 [24.8, 26.93] | 4.182e+05 | 490.1 | 0.002593 |
+| shuffle | full | 0.1 | 0.100002 | 11449 [11244, 11888] | 915.9 | 915.9 | 1 |
+| shuffle | zone | 0.1 | 0.100002 | 10869 [10706, 11859] | 964.7 | 964.7 | 0.9493 |
+
+1,048,576 rows, capacity 256. Query denotes ordering.
+
+Raw file in `r-first/`: `exp2-1048576-256.csv`. Use the primary analysis command above.
+
+| Query | Path | Target % | Actual % | us [min, max] | Total M/s | Exam. M/s | Rel. |
+|---|---|---:|---:|---:|---:|---:|---:|
+| time | full | 0.1 | 0.10004 | 742 [736, 762] | 1414 | 1414 | 1 |
+| time | zone | 0.1 | 0.10004 | 8.28 [8.22, 8.67] | 1.266e+05 | 154.6 | 0.01116 |
+| shuffle | full | 0.1 | 0.10004 | 1676 [895, 1916] | 625.5 | 625.5 | 1 |
+| shuffle | zone | 0.1 | 0.10004 | 1645 [1411, 3415] | 637.5 | 637.5 | 0.9812 |
+
+1,048,576 rows, capacity 4,096. Query denotes ordering.
+
+Raw file in `r-first/`: `exp2-1048576-4096.csv`. Use the primary analysis command above.
+
+| Query | Path | Target % | Actual % | us [min, max] | Total M/s | Exam. M/s | Rel. |
+|---|---|---:|---:|---:|---:|---:|---:|
+| time | full | 0.1 | 0.10004 | 826 [803, 935] | 1270 | 1270 | 1 |
+| time | zone | 0.1 | 0.10004 | 3.5 [3.45, 3.66] | 2.999e+05 | 1171 | 0.004234 |
+| shuffle | full | 0.1 | 0.10004 | 820 [809, 850] | 1278 | 1278 | 1 |
+| shuffle | zone | 0.1 | 0.10004 | 849 [815, 910] | 1235 | 1235 | 1.035 |
+
+At 1,048,576 rows and capacity 1,024, range_0.001 returned COUNT 1,049 and SUM -546,745 in both
+orderings. The zone map examined 2,048 time-sorted rows and all 1,048,576 shuffled rows. On
+shuffled data it sometimes took longer than the full scan: the primary ratio was 1.076 at the 1%
+target. At the 100% target in time order it also scanned every row, with a ratio of 1.027.
+
+### Experiment 3. Equality on device-sorted data
+
+1,048,576 rows sorted by device, one worker, uniform and Zipf device frequencies. The queries
+select the most frequent, median-frequency, least frequent and absent device. The zone-map scan is
+the baseline. The index lists candidate blocks for each id.
+
+Between runs, the absolute change in the r median across these configurations was 22.19% at the
+median and 61.40% at p90.
+
+Capacity 1,024. Query gives distribution and device role.
+
+Raw file in `r-first/`: `exp3-1048576-1024.csv`. Use the primary analysis command above.
+
+| Query | Path | Target % | Actual % | us [min, max] | Total M/s | Exam. M/s | Rel. |
+|---|---|---:|---:|---:|---:|---:|---:|
+| uniform/common | zone | - | 0.110245 | 3.13 [3.07, 3.25] | 3.352e+05 | 654.7 | 1 |
+| uniform/common | index | - | 0.110245 | 1.36 [1.28, 1.43] | 7.727e+05 | 1509 | 0.4338 |
+| uniform/median | zone | - | 0.0999451 | 3.53 [3.05, 5.22] | 2.971e+05 | 580.3 | 1 |
+| uniform/median | index | - | 0.0999451 | 1.29 [1.28, 1.35] | 8.129e+05 | 1588 | 0.3655 |
+| uniform/rare | zone | - | 0.0890732 | 3.13 [3.1, 3.17] | 3.348e+05 | 654 | 1 |
+| uniform/rare | index | - | 0.0890732 | 1.27 [1.21, 1.28] | 8.266e+05 | 1614 | 0.4051 |
+| uniform/absent | zone | - | 0 | 1.61 [1.54, 1.66] | 6.515e+05 | 0 | 1 |
+| uniform/absent | index | - | 0 | 0.0234 [0.0228, 0.0239] | 4.479e+07 | 0 | 0.01454 |
+| zipf/common | zone | - | 13.3806 | 85.17 [83.13, 87.69] | 1.231e+04 | 1659 | 1 |
+| zipf/common | index | - | 13.3806 | 87.43 [81.32, 89.2] | 1.199e+04 | 1616 | 1.027 |
+| zipf/median | zone | - | 0.0266075 | 3.01 [2.98, 3.41] | 3.479e+05 | 679.4 | 1 |
+| zipf/median | index | - | 0.0266075 | 1.2 [1.19, 1.23] | 8.727e+05 | 1705 | 0.3986 |
+| zipf/rare | zone | - | 0.0114441 | 2.25 [2.2, 2.3] | 4.654e+05 | 454.5 | 1 |
+| zipf/rare | index | - | 0.0114441 | 0.6236 [0.6153, 0.6749] | 1.681e+06 | 1642 | 0.2768 |
+| zipf/absent | zone | - | 0 | 1.63 [1.56, 1.7] | 6.42e+05 | 0 | 1 |
+| zipf/absent | index | - | 0 | 0.0231 [0.0224, 0.0235] | 4.537e+07 | 0 | 0.01415 |
+
+Capacity 256. Query gives distribution and device role.
+
+Raw file in `r-first/`: `exp3-1048576-256.csv`. Use the primary analysis command above.
+
+| Query | Path | Target % | Actual % | us [min, max] | Total M/s | Exam. M/s | Rel. |
+|---|---|---:|---:|---:|---:|---:|---:|
+| uniform/common | zone | - | 0.110245 | 8.67 [8.56, 8.78] | 1.209e+05 | 177.1 | 1 |
+| uniform/common | index | - | 0.110245 | 1.04 [1.02, 1.08] | 1.011e+06 | 1481 | 0.1195 |
+| uniform/rare | zone | - | 0.0890732 | 7.43 [7.31, 7.44] | 1.412e+05 | 172.4 | 1 |
+| uniform/rare | index | - | 0.0890732 | 0.8193 [0.755, 0.8452] | 1.28e+06 | 1562 | 0.1103 |
+| zipf/common | zone | - | 13.3806 | 136 [119, 148] | 7697 | 1032 | 1 |
+| zipf/common | index | - | 13.3806 | 98.49 [96.12, 99.33] | 1.065e+04 | 1427 | 0.723 |
+| zipf/rare | zone | - | 0.0114441 | 7.45 [7.11, 7.78] | 1.408e+05 | 34.37 | 1 |
+| zipf/rare | index | - | 0.0114441 | 0.2304 [0.2168, 0.2824] | 4.55e+06 | 1111 | 0.03094 |
+
+Capacity 4,096. Query gives distribution and device role.
+
+Raw file in `r-first/`: `exp3-1048576-4096.csv`. Use the primary analysis command above.
+
+| Query | Path | Target % | Actual % | us [min, max] | Total M/s | Exam. M/s | Rel. |
+|---|---|---:|---:|---:|---:|---:|---:|
+| uniform/common | zone | - | 0.110245 | 8.28 [5.77, 9.83] | 1.266e+05 | 989.1 | 1 |
+| uniform/common | index | - | 0.110245 | 6.83 [6.53, 7.87] | 1.535e+05 | 1200 | 0.8246 |
+| uniform/rare | zone | - | 0.0890732 | 3.01 [2.99, 3.11] | 3.479e+05 | 1359 | 1 |
+| uniform/rare | index | - | 0.0890732 | 2.97 [2.55, 5.99] | 3.535e+05 | 1381 | 0.9844 |
+| zipf/common | zone | - | 13.3806 | 85.82 [81.62, 87.75] | 1.222e+04 | 1671 | 1 |
+| zipf/common | index | - | 13.3806 | 83.66 [79.6, 134] | 1.253e+04 | 1714 | 0.9749 |
+| zipf/rare | zone | - | 0.0114441 | 4.46 [3.87, 4.92] | 2.353e+05 | 919 | 1 |
+| zipf/rare | index | - | 0.0114441 | 2.5 [2.49, 2.62] | 4.194e+05 | 1638 | 0.561 |
+
+At capacity 1,024 the index found the absent device without examining any rows. The rare Zipf
+device required one index block. The common Zipf device required 141,312 examined rows, and its
+index median was slightly higher than the zone-map median (ratio 1.027). That gap is small
+relative to the 22.19% median change across runs.
+
+### Experiment 4. Fused and selection-vector scans
+
+1,048,576 time-sorted rows, uniform devices, capacity 1,024 and one worker. Fused is the baseline
+for each strategy. The zone-map pair is the primary comparison: candidate discovery and the block
+executor are shared. The full/fused scan uses a contiguous loop while full/scalar visits every
+block and writes selection scratch. That pair also measures the execution-path difference. Scalar
+denotes selection-vector execution.
+
+Between runs, the absolute change in the r median across these configurations was 25.72% at the
+median and 80.12% at p90.
+
+All timestamp ranges, with full and zone-map paths.
+
+Raw file in `r-first/`: `exp4-mode-1048576-1024.csv`. Use the primary analysis command above.
+
+| Query | Path | Target % | Actual % | us [min, max] | Total M/s | Exam. M/s | Rel. |
+|---|---|---:|---:|---:|---:|---:|---:|
+| range | full/fused | 1 | 1.00012 | 845 [814, 887] | 1241 | 1241 | 1 |
+| range | full/scalar | 1 | 1.00012 | 710 [706, 746] | 1476 | 1476 | 0.8405 |
+| range | zone/fused | 1 | 1.00012 | 11.55 [11.07, 16.76] | 9.08e+04 | 975.4 | 1 |
+| range | zone/scalar | 1 | 1.00012 | 13.07 [12.91, 13.31] | 8.025e+04 | 862.1 | 1.131 |
+| range | full/fused | 10 | 10 | 745 [740, 756] | 1408 | 1408 | 1 |
+| range | full/scalar | 10 | 10 | 830 [802, 848] | 1263 | 1263 | 1.115 |
+| range | zone/fused | 10 | 10 | 119 [110, 119] | 8814 | 886.6 | 1 |
+| range | zone/scalar | 10 | 10 | 159 [119, 275] | 6577 | 661.6 | 1.34 |
+| range | full/fused | 50 | 50 | 923 [909, 939] | 1136 | 1136 | 1 |
+| range | full/scalar | 50 | 50 | 1840 [1224, 1943] | 570 | 570 | 1.994 |
+| range | zone/fused | 50 | 50 | 502 [470, 534] | 2090 | 1047 | 1 |
+| range | zone/scalar | 50 | 50 | 541 [539, 583] | 1939 | 971.6 | 1.077 |
+| range | full/fused | 100 | 100 | 1053 [1042, 1124] | 995.5 | 995.5 | 1 |
+| range | full/scalar | 100 | 100 | 1659 [1503, 1721] | 632.1 | 632.1 | 1.575 |
+| range | zone/fused | 100 | 100 | 1144 [1061, 1191] | 916.2 | 916.2 | 1 |
+| range | zone/scalar | 100 | 100 | 2615 [2216, 3013] | 401 | 401 | 2.285 |
+
+In the primary zone-map pair the selection-vector path took longer at every measured density. At
+the 100% target its median was 2.285 times the fused median. At the 1% target the zone-map ratio
+was 1.131, smaller in relative magnitude than the observed 25.72% median run-to-run change.
+
+### Experiment 4. Scalar and AVX2 end to end
+
+1,048,576 time-sorted rows, uniform devices, capacity 1,024 and one worker. Each scan filters into
+a selection vector and aggregates the selected amounts. Scalar is the baseline for the same query
+and scan. The table includes selective and dense ranges and a present and absent device. The
+remaining queries are in the linked analysis.
+
+Between runs, the absolute change in the r median across these configurations was 34.66% at the
+median and 101.86% at p90.
+
+Full and zone-map scans.
+
+Raw file in `r-first/`: `exp4-kernels-1048576-1024.csv`. Use the primary analysis command above.
+
+| Query | Path | Target % | Actual % | us [min, max] | Total M/s | Exam. M/s | Rel. |
+|---|---|---:|---:|---:|---:|---:|---:|
+| range | full/scalar | 1 | 1.00012 | 798 [764, 1091] | 1314 | 1314 | 1 |
+| range | full/avx2 | 1 | 1.00012 | 697 [643, 1347] | 1505 | 1505 | 0.8732 |
+| range | zone/scalar | 1 | 1.00012 | 16.12 [14.16, 21] | 6.505e+04 | 698.8 | 1 |
+| range | zone/avx2 | 1 | 1.00012 | 9.65 [9.34, 9.85] | 1.087e+05 | 1167 | 0.5985 |
+| range | full/scalar | 100 | 100 | 2860 [2341, 3143] | 366.7 | 366.7 | 1 |
+| range | full/avx2 | 100 | 100 | 1423 [901, 1833] | 736.8 | 736.8 | 0.4977 |
+| range | zone/scalar | 100 | 100 | 1220 [1197, 1261] | 859.6 | 859.6 | 1 |
+| range | zone/avx2 | 100 | 100 | 958 [844, 1282] | 1095 | 1095 | 0.7853 |
+| common | full/scalar | - | 0.110245 | 514 [505, 525] | 2042 | 2042 | 1 |
+| common | full/avx2 | - | 0.110245 | 258 [254, 263] | 4068 | 4068 | 0.5019 |
+| common | zone/scalar | - | 0.110245 | 521 [502, 890] | 2014 | 1982 | 1 |
+| common | zone/avx2 | - | 0.110245 | 383 [268, 417] | 2740 | 2697 | 0.7349 |
+| absent | full/scalar | - | 0 | 460 [453, 468] | 2278 | 2278 | 1 |
+| absent | full/avx2 | - | 0 | 227 [225, 234] | 4618 | 4618 | 0.4933 |
+| absent | zone/scalar | - | 0 | 1.62 [1.59, 1.65] | 6.488e+05 | 0 | 1 |
+| absent | zone/avx2 | - | 0 | 1.66 [1.58, 1.7] | 6.333e+05 | 0 | 1.025 |
+
+The common equality full scan took about half the scalar selection time with AVX2 (ratio 0.502).
+The absent device's zone-map scan examined zero rows with either kernel, giving a nearly flat
+ratio of 1.025. Filter throughput has little bearing on a scan that discards all blocks.
+
+### Experiment 4. Isolated selection kernels
+
+Each call filters one shuffled block of 1,024 or 4,096 rows. The filename records the driver
+arguments. CSV rows and capacity record the actual block length. The equality column is binary,
+derived from the timestamp mask at each density. Range and equality therefore select the same
+offsets. These calls omit aggregation. Scalar is the baseline.
+
+Between runs, the absolute change in the r median across these configurations was 9.79% at the
+median and 59.13% at p90.
+
+Query gives block length and predicate. Eq means equality.
+
+Raw file in `r-first/`: `exp4-micro-1048576-1024.csv`. Use the primary analysis command above.
+
+| Query | Path | Target % | Actual % | us [min, max] | Total M/s | Exam. M/s | Rel. |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1024/range | scalar | 0 | 0 | 0.715 [0.6914, 0.7231] | 1432 | 1432 | 1 |
+| 1024/range | avx2 | 0 | 0 | 0.3698 [0.3691, 0.3747] | 2769 | 2769 | 0.5171 |
+| 1024/eq | scalar | 0 | 0 | 0.6812 [0.4902, 0.7483] | 1503 | 1503 | 1 |
+| 1024/eq | avx2 | 0 | 0 | 0.2227 [0.2116, 0.2374] | 4598 | 4598 | 0.3269 |
+| 1024/range | scalar | 1 | 0.976562 | 0.6988 [0.6853, 0.7203] | 1465 | 1465 | 1 |
+| 1024/range | avx2 | 1 | 0.976562 | 0.3621 [0.3528, 0.3637] | 2828 | 2828 | 0.5183 |
+| 1024/eq | scalar | 1 | 0.976562 | 0.4588 [0.4493, 0.4765] | 2232 | 2232 | 1 |
+| 1024/eq | avx2 | 1 | 0.976562 | 0.2155 [0.211, 0.2208] | 4752 | 4752 | 0.4696 |
+| 1024/range | scalar | 50 | 50.0977 | 0.7492 [0.7434, 0.7638] | 1367 | 1367 | 1 |
+| 1024/range | avx2 | 50 | 50.0977 | 0.3609 [0.3584, 0.3708] | 2837 | 2837 | 0.4818 |
+| 1024/eq | scalar | 50 | 50.0977 | 0.7301 [0.5946, 1.28] | 1403 | 1403 | 1 |
+| 1024/eq | avx2 | 50 | 50.0977 | 0.2219 [0.2205, 0.2561] | 4614 | 4614 | 0.304 |
+| 1024/range | scalar | 100 | 100 | 0.7666 [0.7614, 0.7738] | 1336 | 1336 | 1 |
+| 1024/range | avx2 | 100 | 100 | 0.3781 [0.3757, 0.3813] | 2708 | 2708 | 0.4933 |
+| 1024/eq | scalar | 100 | 100 | 0.4664 [0.4634, 0.472] | 2195 | 2195 | 1 |
+| 1024/eq | avx2 | 100 | 100 | 0.219 [0.2135, 0.2238] | 4675 | 4675 | 0.4696 |
+| 4096/range | scalar | 0 | 0 | 2.78 [2.68, 2.81] | 1476 | 1476 | 1 |
+| 4096/range | avx2 | 0 | 0 | 1.9 [1.81, 2.13] | 2153 | 2153 | 0.6855 |
+| 4096/eq | scalar | 0 | 0 | 1.82 [1.76, 1.88] | 2250 | 2250 | 1 |
+| 4096/eq | avx2 | 0 | 0 | 0.7998 [0.7727, 0.8206] | 5121 | 5121 | 0.4393 |
+| 4096/range | scalar | 1 | 1.00098 | 2.6 [2.59, 2.64] | 1573 | 1573 | 1 |
+| 4096/range | avx2 | 1 | 1.00098 | 1.26 [1.2, 1.27] | 3246 | 3246 | 0.4848 |
+| 4096/eq | scalar | 1 | 1.00098 | 1.87 [1.82, 2.11] | 2190 | 2190 | 1 |
+| 4096/eq | avx2 | 1 | 1.00098 | 0.8214 [0.8124, 0.8535] | 4987 | 4987 | 0.4392 |
+| 4096/range | scalar | 50 | 50 | 2.79 [2.77, 2.83] | 1469 | 1469 | 1 |
+| 4096/range | avx2 | 50 | 50 | 1.37 [1.25, 2.25] | 2996 | 2996 | 0.4903 |
+| 4096/eq | scalar | 50 | 50 | 2.08 [2.01, 2.88] | 1965 | 1965 | 1 |
+| 4096/eq | avx2 | 50 | 50 | 0.882 [0.8689, 0.8849] | 4644 | 4644 | 0.4232 |
+| 4096/range | scalar | 100 | 100 | 2.73 [2.64, 2.78] | 1498 | 1498 | 1 |
+| 4096/range | avx2 | 100 | 100 | 1.24 [1.21, 1.26] | 3304 | 3304 | 0.4534 |
+| 4096/eq | scalar | 100 | 100 | 1.83 [1.82, 1.86] | 2238 | 2238 | 1 |
+| 4096/eq | avx2 | 100 | 100 | 1.39 [1.15, 1.89] | 2950 | 2950 | 0.7588 |
+
+Every primary AVX2 median was lower than the corresponding scalar median. On 4,096-row blocks at
+full density, the AVX2/scalar ratio was 0.453 for ranges and 0.759 for equality. These ratios
+cover offset production only.
+
+### Experiment 5. Workers and candidate rows
+
+Time-sorted rows, uniform devices and capacity 1,024. Each zone-map scan uses fused execution. The
+query names the requested width in blocks. Endpoint ties can include neighbouring rows or blocks.
+The baseline has a one-worker budget.
+
+Between runs, the absolute change in the r median across these configurations was 15.29% at the
+median and 76.70% at p90.
+
+1,048,576 rows. Path is the worker budget.
+
+Raw file in `r-first/`: `exp5-1048576-1024.csv`. Use the primary analysis command above.
+
+| Query | Path | Target % | Actual % | us [min, max] | Total M/s | Exam. M/s | Rel. |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 0.0976562 | 0.0976562 | 2.48 [2.38, 2.61] | 4.225e+05 | 412.6 | 1 |
+| 1 | 2 | 0.0976562 | 0.0976562 | 2.44 [2.36, 2.59] | 4.305e+05 | 420.4 | 0.9815 |
+| 1 | 4 | 0.0976562 | 0.0976562 | 2.34 [2.31, 2.69] | 4.476e+05 | 437.1 | 0.9439 |
+| 1 | 8 | 0.0976562 | 0.0976562 | 2.38 [2.31, 2.55] | 4.413e+05 | 431 | 0.9573 |
+| 8 | 1 | 0.78125 | 0.78125 | 8.55 [8.39, 10.91] | 1.227e+05 | 958.6 | 1 |
+| 8 | 2 | 0.78125 | 0.78125 | 6.79 [6.68, 6.87] | 1.544e+05 | 1206 | 0.7947 |
+| 8 | 4 | 0.78125 | 0.78125 | 7.1 [6.93, 7.24] | 1.477e+05 | 1154 | 0.8308 |
+| 8 | 8 | 0.78125 | 0.78125 | 8.69 [7.86, 13.47] | 1.207e+05 | 942.8 | 1.017 |
+| 64 | 1 | 6.25 | 6.2501 | 63.25 [61.46, 66.2] | 1.658e+04 | 1052 | 1 |
+| 64 | 2 | 6.25 | 6.2501 | 32.31 [31.46, 33.9] | 3.245e+04 | 2060 | 0.5109 |
+| 64 | 4 | 6.25 | 6.2501 | 19.55 [19.26, 19.71] | 5.362e+04 | 3404 | 0.3091 |
+| 64 | 8 | 6.25 | 6.2501 | 32.38 [22.24, 34.42] | 3.238e+04 | 2056 | 0.5119 |
+| 512 | 1 | 50 | 50.0001 | 545 [538, 568] | 1924 | 964 | 1 |
+| 512 | 2 | 50 | 50.0001 | 309 [307, 546] | 3392 | 1700 | 0.5672 |
+| 512 | 4 | 50 | 50.0001 | 175 [153, 186] | 5996 | 3004 | 0.3209 |
+| 512 | 8 | 50 | 50.0001 | 207 [156, 212] | 5064 | 2537 | 0.38 |
+| 1024 | 1 | 100 | 100 | 2065 [1519, 3720] | 507.9 | 507.9 | 1 |
+| 1024 | 2 | 100 | 100 | 494 [473, 547] | 2121 | 2121 | 0.2395 |
+| 1024 | 4 | 100 | 100 | 251 [247, 270] | 4184 | 4184 | 0.1214 |
+| 1024 | 8 | 100 | 100 | 235 [234, 292] | 4459 | 4459 | 0.1139 |
+
+10,485,760 rows. Path is the worker budget.
+
+Raw file in `r-first/`: `exp5-10485760-1024.csv`. Use the primary analysis command above.
+
+| Query | Path | Target % | Actual % | us [min, max] | Total M/s | Exam. M/s | Rel. |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 0.00976562 | 0.00976562 | 16.37 [15.6, 17.02] | 6.406e+05 | 62.56 | 1 |
+| 1 | 2 | 0.00976562 | 0.00976562 | 15.61 [15.03, 22.65] | 6.717e+05 | 65.6 | 0.9537 |
+| 1 | 4 | 0.00976562 | 0.00976562 | 16.61 [15.89, 18.27] | 6.312e+05 | 61.64 | 1.015 |
+| 1 | 8 | 0.00976562 | 0.00976562 | 17.56 [16.91, 18.48] | 5.972e+05 | 58.32 | 1.073 |
+| 8 | 1 | 0.078125 | 0.078125 | 24.5 [23.91, 24.58] | 4.281e+05 | 334.4 | 1 |
+| 8 | 2 | 0.078125 | 0.078125 | 33.74 [24.21, 40.64] | 3.108e+05 | 242.8 | 1.377 |
+| 8 | 4 | 0.078125 | 0.078125 | 36.93 [29.09, 39.63] | 2.84e+05 | 221.9 | 1.507 |
+| 8 | 8 | 0.078125 | 0.078125 | 26.01 [24.44, 44.7] | 4.032e+05 | 315 | 1.062 |
+| 64 | 1 | 0.625 | 0.62501 | 183 [171, 190] | 5.741e+04 | 364.4 | 1 |
+| 64 | 2 | 0.625 | 0.62501 | 58.37 [57.3, 109] | 1.796e+05 | 1140 | 0.3196 |
+| 64 | 4 | 0.625 | 0.62501 | 41.1 [40.35, 57.18] | 2.551e+05 | 1619 | 0.225 |
+| 64 | 8 | 0.625 | 0.62501 | 56.64 [53.04, 59.01] | 1.851e+05 | 1175 | 0.3101 |
+| 512 | 1 | 5 | 5.00001 | 871 [444, 1029] | 1.204e+04 | 603.2 | 1 |
+| 512 | 2 | 5 | 5.00001 | 249 [238, 252] | 4.206e+04 | 2107 | 0.2863 |
+| 512 | 4 | 5 | 5.00001 | 138 [135, 235] | 7.605e+04 | 3810 | 0.1583 |
+| 512 | 8 | 5 | 5.00001 | 229 [178, 233] | 4.569e+04 | 2289 | 0.2635 |
+| 10240 | 1 | 100 | 100 | 16717 [11114, 16769] | 627.3 | 627.3 | 1 |
+| 10240 | 2 | 100 | 100 | 5833 [5586, 6421] | 1798 | 1798 | 0.3489 |
+| 10240 | 4 | 100 | 100 | 5382 [5178, 5492] | 1948 | 1948 | 0.3219 |
+| 10240 | 8 | 100 | 100 | 5352 [5090, 5407] | 1959 | 1959 | 0.3201 |
+
+On 10,485,760 rows, all three multi-worker budgets were slower than one worker at the eight-
+block width. At the 512-block width, four workers had the lowest primary median. When the range
+covered the table, four and eight workers had nearly equal medians (5,382 and 5,352
+microseconds). Their sample ranges overlapped.
+
+### Experiment 6. Automatic plan selection
+
+1,048,576 rows, capacity 1,024, time-sorted, shuffled and device-sorted data, each with uniform
+and Zipf devices. Each dataset has random timestamp ranges and common, median, rare and absent
+equality queries. Budgets are one and eight workers. The fitted constants still come from the
+131,072-row v0.1 fixture.
+
+Between runs, the absolute change in the r median across these configurations was 29.23% at the
+median and 127.02% at p90.
+
+Both runs use `exp6-1048576-1024.csv`. Run the primary and repeat analysis commands above.
+Each query/budget is compared with all legal forced strategies and worker counts up to that
+budget. The ratio uses the measured end-to-end auto median, including discovery and selection,
+divided by the fastest forced median for that query. Nonbest counts compare the selected
+strategy and worker count with the measured fastest forced plan, allowing ties.
+
+| Run | Decisions | Auto/best median [min, max] | p90 | Nonbest |
+|---|---:|---:|---:|---:|
+| r-first | 240 | 1.324 [0.623, 194.018] | 2.308 | 112 |
+| 2r-first | 240 | 1.436 [0.544, 112.572] | 4.784 | 122 |
+
+In r-first, 63 of the 112 nonbest choices had a forced-plan gap below the experiment's median
+run-to-run change, and 90 were below its p90. Comparing the same two plans across runs, 75 gaps
+were smaller than the larger of those plans' own relative changes. Timing alone cannot establish a
+repeatable penalty for these close pairs.
+
+In 2r-first, 39 of the 122 nonbest choices had a forced-plan gap below the experiment's median
+run-to-run change, and 83 were below its p90. Comparing the same two plans across runs, 72 gaps
+were smaller than the larger of those plans' own relative changes. Timing alone cannot establish a
+repeatable penalty for these close pairs.
+
+The forced-plan gap is (chosen forced median / fastest forced median - 1) in percent. This
+comparison isolates the plan choice from the cost of dispatch. The variability thresholds are
+descriptive, without a statistical significance test.
+
+Largest end-to-end ratio in r-first: shuffled, uniform, query absent, budget 1. In microseconds,
+auto took 4.64 [3.32, 6.43] and chose zone_map/1 (forced: 1.71 [1.6, 1.77]). The fastest forced
+scan was index/1 at 0.0239 [0.0233, 0.0242].
+
+Largest end-to-end ratio in 2r-first: time_sorted, uniform, query absent, budget 8. In
+microseconds, auto took 2.68 [1.74, 2.92] and chose zone_map/1 (forced: 2.52 [2.05, 2.76]). The
+fastest forced scan was index/8 at 0.0238 [0.0236, 0.024].
+
+One decision in detail: time-sorted uniform data, range_0 and a one-worker budget. Rel. is auto /
+best forced. The analyzer leaves the two forced ratios empty.
+
+Raw file in `r-first/`: `exp6-1048576-1024.csv`. Use the primary analysis command above.
+
+| Query | Path | Target % | Actual % | us [min, max] | Total M/s | Exam. M/s | Rel. |
+|---|---|---:|---:|---:|---:|---:|---:|
+| range_0 | zone_map/auto | 3.71599 | 3.71609 | 35.22 [34.38, 36.34] | 2.978e+04 | 1134 | 0.7972 |
+| range_0 | full | 3.71599 | 3.71609 | 833 [804, 858] | 1259 | 1259 | - |
+| range_0 | zone | 3.71599 | 3.71609 | 44.17 [34.66, 65.81] | 2.374e+04 | 904.1 | - |
+
+### Repetition flags and run-to-run variability
+
+Inputs are the two `analysis.txt` files produced by the commands above from all raw CSVs in
+`results/phase7/{r-first,2r-first}/`. Match configurations on experiment, size, capacity,
+ordering, distribution, seed, query id, layout, strategy, mode, kernels, threads and budget.
+For each configuration, flag a run if its 2r median falls outside its r [min, max]. Signed
+drift is `100 * (median_2r - median_r) / median_r` within a run. Priority requires flags in
+both runs, equal drift direction and at least 5% absolute drift in each. No flags were removed.
+
+Across runs, change is `100 * abs(r_repeat / r_primary - 1)` for each matched r median.
+The table reports its median and nearest-rank p90. Each configuration has equal weight.
+The two flag columns count the primary (r-first) and repeat (2r-first) runs respectively.
+
+| Experiment | Configs | Primary | Repeat | Both | Priority | Median change % | p90 % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| exp1 | 12 | 2 | 1 | 1 | 0 | 35.98 | 69.49 |
+| exp2 | 96 | 7 | 7 | 1 | 0 | 17.66 | 62.05 |
+| exp3 | 48 | 4 | 6 | 0 | 0 | 22.19 | 61.40 |
+| exp4_kernels | 32 | 1 | 1 | 0 | 0 | 34.66 | 101.86 |
+| exp4_micro | 32 | 4 | 1 | 0 | 0 | 9.79 | 59.13 |
+| exp4_mode | 16 | 2 | 0 | 0 | 0 | 25.72 | 80.12 |
+| exp5 | 40 | 2 | 1 | 0 | 0 | 15.29 | 76.70 |
+| exp6 | 1560 | 96 | 107 | 6 | 0 | 29.23 | 127.02 |
+| all | 1836 | 118 | 124 | 8 | 0 | 27.89 | 114.23 |
+
+Of the eight configurations flagged twice, seven reversed drift direction. The remaining exp6
+configuration drifted -1.58% in the primary run and -8.31% in the repeat. No configuration met
+the priority rule. Single-run flags and smaller repeated drifts remain in
+both analysis files.
+
+### Limits
+
+On this machine the median of the absolute r-median changes was 27.89% and p90 was 114.23% across
+both runs (raw files and calculation above). Each section gives the corresponding range of
+variability for its comparison. Worker scheduling, CPU frequency and cache residency were not
+controlled. Warm-up does not imply that a large table fits in the last-level cache.
+
+The recorded disassembly inspection covered only the scalar select_range and select_equals bodies
+in kernels.cpp.o. No code-generation conclusion follows for the other loops. These repeated warm
+runs provide no cold-cache or cross-machine evidence.
+
+## v0.1 measurements
+
+### Environment
 
 | Item | Value |
 |---|---|
@@ -39,7 +571,7 @@ fixture other than the one its cost model was fitted on.
 The CSV files do not embed this metadata. The values above were read on the measurement machine
 with `lscpu`, `free`, `uname`, `ldd --version`, `dpkg-query` and the tools' `--version` output.
 
-## Build flags
+### Build flags
 
 The benchmarks use the `release` preset: `CMAKE_BUILD_TYPE=Release` with
 `CMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG"`, no `-march` option and no link-time optimization. In
@@ -54,9 +586,9 @@ source is compiled as:
 
 The benchmark sources use the same flags. Each benchmark links the separately compiled static
 library `libcqe.a` and `/usr/lib/llvm-18/lib/libomp.so`. The preset files and these flags did
-not change between the commits that produced the committed results and the current sources.
+not change between the commits used for these v0.1 measurements.
 
-## Commands
+### Commands
 
 ```bash
 cmake --preset release -DCQE_BUILD_CALIBRATION=ON -DCQE_BUILD_APPEND_BENCHMARK=ON \
@@ -87,33 +619,43 @@ again: each repetition's result is folded into the checksum written with the sam
 `cqe_bench_append` throws, and exits with a non-zero status, if the maintained and rebuilt tables
 or a query result disagree after any batch.
 
-## Raw files and source versions
+### Raw files and source versions
 
-| File | Produced by | Sources | Used for |
-|---|---|---|---|
-| `results/scan-calibration.csv`, `results/scan-calibration.stderr.txt` | `cqe_calibrate`, OpenMP settings above | the sources of commit `37ee4fd`, except that the strategy selector was still a placeholder that always chose a serial full scan | input of `fit_costs.py`; its `auto` rows ran the placeholder and are not used anywhere |
-| `results/scan-calibration-final.csv`, `results/scan-calibration-final.stderr.txt` | `cqe_calibrate`, OpenMP settings above | commit `37ee4fd` (with the fitted selector) | every scan table below |
-| `results/append-maintenance.csv` | `cqe_bench_append` | commit `dd58a8b` | the append tables below |
-| `results/ordering-pruning.csv`, `results/ordering-pruning.stderr.txt` | `cqe_bench_ordering`, OpenMP settings above | the library of `379e0b0`, with `bench/bench_ordering.cpp` and its build option added | the ordering table below |
+The paths below are relative to `results/`.
 
-Between `37ee4fd` and `dd58a8b` the library gained append maintenance, and an index lookup now
-returns a two-segment view (sorted base plus a per-device delta found in a `std::map`). The
-scan timings therefore describe the index lookup of `37ee4fd`. The library of `379e0b0` is the
-same as that of `dd58a8b`; that commit changed only a test. The calibration and append
-benchmarks were also run on the current sources as a functional check: each exited with status 0
-and passed its reference checks. Those timings are not reported here.
+- `scan-calibration.csv` and `scan-calibration.stderr.txt` came from `cqe_calibrate` with
+  the OpenMP settings above. The measured sources match published commit `be31ffc` except
+  for the placeholder selector, which always chose a serial full scan. The coefficient fit
+  uses forced scans and discovery. Its auto rows are unused.
+- `scan-calibration-final.csv` and `scan-calibration-final.stderr.txt` came from
+  `cqe_calibrate` with the same settings and the fitted selector. The measured tree is
+  identical to published commit `be31ffc`. This CSV supplies the v0.1 scan tables.
+- `append-maintenance.csv` came from `cqe_bench_append`. It used the library sources of
+  published commit `249898a`. The files differ from the measured sources only in comments.
+- `ordering-pruning.csv` and `ordering-pruning.stderr.txt` came from `cqe_bench_ordering`
+  with the OpenMP settings above. It used the library sources of published commit `e159770`,
+  with `bench/bench_ordering.cpp` and its build option added. The library files differ from
+  the measured sources only in comments.
 
-## Fixtures
+After `be31ffc`, append maintenance introduced a two-segment index view: the sorted base
+and a per-device delta found in a `std::map`. The calibration timings use the earlier lookup.
+The append and ordering runs use the same library code. The v0.1 calibration and append
+programs also exited with status 0 and passed their reference checks in the release review.
+Only the original timings are shown.
+
+### Fixtures
+
+Scan fixture counts below use `results/scan-calibration-final.csv` and
+`python3 bench/summarize_results.py`. Predicate definitions are in `bench/calibrate.cpp`.
 
 **Scan fixture** (`bench/calibrate.cpp`): 131,072 rows in 128 full blocks of 1,024 rows. Row `i`
 has `timestamp = i`, `device_id = 0` for even `i` and `9` for odd `i`, except row 1,025, which
-has device 4, and `amount = (i mod 17) - 8`. The column data is 131,072 × 20 bytes = 2.5 MiB, so
-it fits in the last-level cache. The rows are in timestamp order, and no other ordering was
-measured.
+has device 4, and `amount = (i mod 17) - 8`. The column data is 131,072 * 20 bytes = 2.5 MiB, so
+it fits in the last-level cache. Both calibration runs used timestamp order.
 
 | Scenario | Predicate | Zone-map candidates | Index candidates |
 |---|---|---:|---:|
-| `range_k`, k in {1, 4, 16, 64, 128} | `0 <= timestamp <= k × 1024 - 1` | k | n/a |
+| `range_k`, k in {1, 4, 16, 64, 128} | `0 <= timestamp <= k * 1024 - 1` | k | n/a |
 | `range_0` | `0 <= timestamp <= -1` (an empty range) | 0 | n/a |
 | `device_common` | `device_id == 0` (every block) | 128 | 128 |
 | `device_rare` | `device_id == 4` (one row, block 1) | 128 | 1 |
@@ -127,6 +669,8 @@ block for an equality predicate; only the index can.
 Appended rows draw `device_id` from 97 ids, and all rows draw `amount` from [-15, 15], from one
 `std::mt19937` stream with seed 37; `timestamp` is the row number. Both the maintained table and
 the rebuilt table consume the same batches.
+
+Source: `results/append-maintenance.csv`. Run `python3 bench/summarize_results.py`.
 
 | Scenario | Rows per batch | Batches per sequence |
 |---|---:|---:|
@@ -144,7 +688,7 @@ rows, giving 1,024 blocks and 20 MiB of column data. The predicate is
 time order; it matches 1,048 rows (0.0999%). The reference result, COUNT 1,048 and SUM
 -19,998,005, was computed independently on each ordering's rows and was the same for both.
 
-## Timing method
+### Timing method
 
 **Scans (`cqe_calibrate`):**
 
@@ -187,23 +731,26 @@ time order; it matches 1,048 rows (0.0999%). The reference result, COUNT 1,048 a
   sequence row against its batch rows. Batch medians pool all individual calls, including the
   calls that grow buffers or compact the index.
 
-## Limits
+### Limits
 
 - One machine, a WSL2 virtual machine and warm caches. The scan and append fixtures fit in the
   last-level cache; the 20 MiB ordering fixture is close to its 24 MiB size. There are no
   cold-cache claims, and the host's scheduling and frequency behaviour were not controlled.
 - Five samples per configuration. Several multi-worker configurations have a wide or bimodal
   spread, so the brackets matter as much as the medians.
-- Only fused execution was timed.
-- The ordering experiment is a single run with one predicate.
-- The check that per-query times agree when the repetition count is doubled was not run, and the
-  generated machine code was not inspected.
+- The v0.1 scan programs timed fused execution.
+- The v0.1 ordering experiment is a single run with one predicate.
+- The v0.1 harness did not run the repetition-doubling check or inspect emitted code.
+  Phase 7 reports its interleaved check and scope of disassembly above.
 - The auto rows use the same fixture as the coefficient fit, and only five samples. They show the
   end-to-end cost of auto on that fixture, not how well the selector generalizes.
 - The two calibration runs, on the same fixture and machine, give noticeably different
   multi-worker coefficients (see "Cost-model coefficients").
 
-## Results: equality predicates
+### Results: equality predicates
+
+Both budget tables use `results/scan-calibration-final.csv`.
+Run `python3 bench/summarize_results.py`.
 
 Worker budget 8, median nanoseconds per query [min, max]:
 
@@ -232,7 +779,9 @@ Worker budget 1:
   the cost of the zone-map pass measured on its own (384 ns). The zone map cannot help, because
   6 lies inside every block's range.
 
-## Results: pruning and serial against parallel scans
+### Results: pruning and serial against parallel scans
+
+Source: `results/scan-calibration-final.csv`. Run `python3 bench/summarize_results.py`.
 
 Timestamp ranges on time-ordered rows, median nanoseconds per query [min, max], at worker
 budgets 1, 4 and 8:
@@ -266,7 +815,9 @@ budgets 1, 4 and 8:
   [145623, 148531] against 102408 ns for the forced full scan. The gap was consistent across the
   five samples and was not investigated.
 
-## Results: clustered against shuffled rows
+### Results: clustered against shuffled rows
+
+Run `python3 bench/summarize_results.py` for this table.
 
 Source: `results/ordering-pruning.csv`. The same 1,048,576 rows and one narrow timestamp range,
 worker budget 1, median nanoseconds per query [min, max]:
@@ -286,7 +837,9 @@ worker budget 1, median nanoseconds per query [min, max]:
 - Both scans of both orderings returned the reference result. This is one predicate, one size
   and one run; it shows the mechanism, not a general ratio.
 
-## Results: candidate discovery
+### Results: candidate discovery
+
+Source: `results/scan-calibration-final.csv`. Run `python3 bench/summarize_results.py`.
 
 Serial discovery alone, median nanoseconds per call [min, max]:
 
@@ -301,9 +854,12 @@ Serial discovery alone, median nanoseconds per call [min, max]:
 
 `summarize_results.py` also prints `range_4`, `range_16` and `range_64`. The zone-map pass reads
 all 128 zones and allocates its candidate vector; the index lookup returns borrowed spans. These
-timings are from `37ee4fd`, whose lookup did not consult a delta.
+timings are from `be31ffc`, whose lookup did not consult a delta.
 
-## Results: index build time and size
+### Results: index build time and size
+
+The index build records are single stderr observations. Read them directly with
+`grep -E 'build|bytes' results/scan-calibration{,-final}.stderr.txt`.
 
 From the `.stderr.txt` file of each calibration run, for 131,072 rows in 128 blocks of 1,024 rows:
 
@@ -317,9 +873,12 @@ The 2,104 logical bytes are 3 directory entries of 16 bytes and 257 block ids of
 2,621,440 bytes. Building the index creates and sorts one `(device, block)` pair per row; a
 lookup is a binary search in the three-entry directory.
 
-## Results: append with maintenance against a full rebuild
+### Results: append with maintenance against a full rebuild
 
-Source: `results/append-maintenance.csv` (commit `dd58a8b`). Median nanoseconds [min, max]:
+Experiment 7 retains this v0.1 result. Phase 6 did not change append code.
+Run `python3 bench/summarize_results.py` for all append tables.
+
+Source: `results/append-maintenance.csv` (library provenance above). Median nanoseconds [min, max]:
 
 | Scenario | Rows per batch | Batches | Merges per sequence | Append, per batch | Rebuild, per batch | Append, sequence | Rebuild, sequence | Rebuild / append (sequence medians) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -345,10 +904,17 @@ Batch appends split by whether the index compacted its delta during the call:
 - These are warm in-memory measurements on one small fixture. Rebuild here includes copying the
   rows into a new column store.
 
-## Cost-model coefficients
+### Cost-model coefficients
+
+Run both fits from the repository root.
+
+```bash
+python3 bench/fit_costs.py results/scan-calibration.csv
+python3 bench/fit_costs.py results/scan-calibration-final.csv
+```
 
 The selector's constants in `src/strategy.cpp` are the output of `fit_costs.py` on
-`results/scan-calibration.csv` (sources of `37ee4fd` with the placeholder selector; the fit uses
+`results/scan-calibration.csv` (sources of `be31ffc` with the placeholder selector; the fit uses
 only forced scans and discovery timings, never auto rows). The same script applied to
 `results/scan-calibration-final.csv` gives the second column, which is shown only to make the
 run-to-run variation visible; the source does not use it.

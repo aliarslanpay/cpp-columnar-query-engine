@@ -158,6 +158,8 @@ All numbers come from the raw files in [results/](results/), on one machine (Int
 i7-11800H, WSL2), with warm caches and five samples per configuration. Conditions, commands and
 the full tables are in [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md).
 
+For results beyond the v0.1 summary below, see [Phase 7](docs/MEASUREMENTS.md#phase-7).
+
 Equality predicates on a 131,072-row fixture (128 blocks of 1,024 rows), worker budget 8, median
 nanoseconds per query:
 
@@ -203,9 +205,4 @@ nanoseconds per query:
 
 ## Not done
 
-- Scalar-vs-AVX2 filter timing.
-- A row-store vs column-store benchmark, a selectivity sweep, the ordering comparison beyond one
-  predicate and one run, Zipf-distributed equality benchmarks, thread scaling beyond the
-  calibration fixture, an independent evaluation of the automatic strategy choice, and runs at
-  other table sizes or block capacities.
 - Updates, deletes, persistence, SQL and multi-predicate queries (out of scope).
