@@ -1,0 +1,36 @@
+build_stage=generate elapsed_ns=67262
+build_stage=column_store elapsed_ns=25965
+verified=yes repetition_flag=no experiment=exp4_micro rows=1024 capacity=1024 ordering=shuffled seed=7 query_id=range_0 layout=column strategy=select_range mode=selection kernels=scalar threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=1024 capacity=1024 ordering=shuffled seed=7 query_id=range_0 layout=column strategy=select_range mode=selection kernels=avx2 threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=1024 capacity=1024 ordering=shuffled seed=7 query_id=equals_0 layout=column strategy=select_equals mode=selection kernels=scalar threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=1024 capacity=1024 ordering=shuffled seed=7 query_id=equals_0 layout=column strategy=select_equals mode=selection kernels=avx2 threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=1024 capacity=1024 ordering=shuffled seed=7 query_id=range_0.01 layout=column strategy=select_range mode=selection kernels=scalar threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=1024 capacity=1024 ordering=shuffled seed=7 query_id=range_0.01 layout=column strategy=select_range mode=selection kernels=avx2 threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=1024 capacity=1024 ordering=shuffled seed=7 query_id=equals_0.01 layout=column strategy=select_equals mode=selection kernels=scalar threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=1024 capacity=1024 ordering=shuffled seed=7 query_id=equals_0.01 layout=column strategy=select_equals mode=selection kernels=avx2 threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=1024 capacity=1024 ordering=shuffled seed=7 query_id=range_0.5 layout=column strategy=select_range mode=selection kernels=scalar threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=1024 capacity=1024 ordering=shuffled seed=7 query_id=range_0.5 layout=column strategy=select_range mode=selection kernels=avx2 threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=1024 capacity=1024 ordering=shuffled seed=7 query_id=equals_0.5 layout=column strategy=select_equals mode=selection kernels=scalar threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=1024 capacity=1024 ordering=shuffled seed=7 query_id=equals_0.5 layout=column strategy=select_equals mode=selection kernels=avx2 threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=1024 capacity=1024 ordering=shuffled seed=7 query_id=range_1 layout=column strategy=select_range mode=selection kernels=scalar threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=1024 capacity=1024 ordering=shuffled seed=7 query_id=range_1 layout=column strategy=select_range mode=selection kernels=avx2 threads=1 first_set=r
+verified=yes repetition_flag=yes experiment=exp4_micro rows=1024 capacity=1024 ordering=shuffled seed=7 query_id=equals_1 layout=column strategy=select_equals mode=selection kernels=scalar threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=1024 capacity=1024 ordering=shuffled seed=7 query_id=equals_1 layout=column strategy=select_equals mode=selection kernels=avx2 threads=1 first_set=r
+build_stage=generate elapsed_ns=233492
+build_stage=column_store elapsed_ns=103697
+verified=yes repetition_flag=no experiment=exp4_micro rows=4096 capacity=4096 ordering=shuffled seed=7 query_id=range_0 layout=column strategy=select_range mode=selection kernels=scalar threads=1 first_set=r
+verified=yes repetition_flag=yes experiment=exp4_micro rows=4096 capacity=4096 ordering=shuffled seed=7 query_id=range_0 layout=column strategy=select_range mode=selection kernels=avx2 threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=4096 capacity=4096 ordering=shuffled seed=7 query_id=equals_0 layout=column strategy=select_equals mode=selection kernels=scalar threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=4096 capacity=4096 ordering=shuffled seed=7 query_id=equals_0 layout=column strategy=select_equals mode=selection kernels=avx2 threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=4096 capacity=4096 ordering=shuffled seed=7 query_id=range_0.01 layout=column strategy=select_range mode=selection kernels=scalar threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=4096 capacity=4096 ordering=shuffled seed=7 query_id=range_0.01 layout=column strategy=select_range mode=selection kernels=avx2 threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=4096 capacity=4096 ordering=shuffled seed=7 query_id=equals_0.01 layout=column strategy=select_equals mode=selection kernels=scalar threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=4096 capacity=4096 ordering=shuffled seed=7 query_id=equals_0.01 layout=column strategy=select_equals mode=selection kernels=avx2 threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=4096 capacity=4096 ordering=shuffled seed=7 query_id=range_0.5 layout=column strategy=select_range mode=selection kernels=scalar threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=4096 capacity=4096 ordering=shuffled seed=7 query_id=range_0.5 layout=column strategy=select_range mode=selection kernels=avx2 threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=4096 capacity=4096 ordering=shuffled seed=7 query_id=equals_0.5 layout=column strategy=select_equals mode=selection kernels=scalar threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=4096 capacity=4096 ordering=shuffled seed=7 query_id=equals_0.5 layout=column strategy=select_equals mode=selection kernels=avx2 threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=4096 capacity=4096 ordering=shuffled seed=7 query_id=range_1 layout=column strategy=select_range mode=selection kernels=scalar threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=4096 capacity=4096 ordering=shuffled seed=7 query_id=range_1 layout=column strategy=select_range mode=selection kernels=avx2 threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=4096 capacity=4096 ordering=shuffled seed=7 query_id=equals_1 layout=column strategy=select_equals mode=selection kernels=scalar threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp4_micro rows=4096 capacity=4096 ordering=shuffled seed=7 query_id=equals_1 layout=column strategy=select_equals mode=selection kernels=avx2 threads=1 first_set=r

@@ -1,0 +1,19 @@
+{
+  "compiler": {"id": "Clang", "version": "18.1.3 (1ubuntu1)"},
+  "build_type": "Release",
+  "cxx_flags": "-O3 -DNDEBUG",
+  "cxx_flags_note": "-mavx2 applies only to src/kernels_avx2.cpp",
+  "lto": false,
+  "cpu_model": "11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz",
+  "logical_cores": 16,
+  "mem_total_kib": 8001404,
+  "kernel_release": "6.18.58.1-microsoft-standard-WSL2",
+  "wsl2": true,
+  "openmp": {"built": true, "max_threads": 8, "OMP_NUM_THREADS": "8", "OMP_PROC_BIND": "close", "OMP_PLACES": "cores"},
+  "avx2_compiled": true,
+  "avx2_supported": true,
+  "git_commit": null,
+  "git_dirty": null,
+  "command_line": ["build/validation-release/cqe_bench", "exp5", "--rows", "4194304", "--capacity", "1024", "--seed", "41", "--out", "results/tmp/validation/large-parallel.csv"],
+  "omp_dynamic": "FALSE"
+}

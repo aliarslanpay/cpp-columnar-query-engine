@@ -170,6 +170,29 @@ TEST(AutoScan, UsesIndexWhenAnAbsentDeviceIsInsideAZone) {
   EXPECT_EQ(answer.execution, (Execution{{}, stats(4, 0, 4, 0, 0)}));
 }
 
+TEST(AutoScan, UsesExactPostingsForEqualityAcrossBaseAndLiveDelta) {
+  std::array<Event, 64> rows{};
+  rows[0] = {0, 7, 5};
+  IndexedTable table{ZoneMappedTable{rows, 4}};
+  const std::array<Event, 4> tail{{{1, 7, -2}, {2, 8, 6}, {3, 0, 0}, {4, 0, 0}}};
+  table.append(tail);
+  ASSERT_EQ(table.device_index().merge_count(), 0U);
+
+  // The zone map and index have equally many candidates for these queries.
+  for (const auto id : {7, 8, 9}) {
+    const Query query = device(id);
+    const Execution exact = index_scan(table, DeviceEquals{id});
+    ASSERT_EQ(zone_map_scan(table.table(), query).stats.blocks_scanned, exact.stats.blocks_scanned);
+    for (const auto budget : {1, 2, 4, 8}) {
+      const auto answer = auto_scan(table, query, budget);
+      EXPECT_EQ(answer.plan.strategy, ScanStrategy::Index);
+      EXPECT_EQ(answer.execution, exact);
+    }
+  }
+  EXPECT_EQ(auto_scan(table, device(7)).execution.result, (QueryResult{2, 3}));
+  EXPECT_EQ(auto_scan(table, device(8)).execution.result, (QueryResult{1, 6}));
+}
+
 TEST(AutoScan, MatchesReferenceAndReportsTheChosenScanStatistics) {
   GeneratorConfig config;
   config.device_count = 11;

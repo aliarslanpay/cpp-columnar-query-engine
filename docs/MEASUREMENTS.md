@@ -1,5 +1,10 @@
 # Measurements
 
+The Phase 7 and v0.1 measurements describe the source versions named with their raw files. In
+those versions, automatic equality scans discover both zone-map and index candidates. The current
+executor uses only the index postings for equality discovery. The
+[controlled scan validation](#controlled-scan-validation) compares the two.
+
 ## What was measured, and what was not
 
 Phase 7 compares row and column layouts, full and pruned scans, equality indexes, execution
@@ -930,3 +935,131 @@ run-to-run variation visible; the source does not use it.
 The 4-worker dense anchor moved from 34458 ns to 26002 ns between the runs. In the fitting run,
 8 workers beat 4 at 128 blocks; in the final run, 4 workers were faster in most 128-block
 configurations. A selector fitted on five samples of one run inherits that noise.
+
+## Controlled scan validation
+
+`bench/validate_scans.cpp` adds fixed-match candidate density, populated index deltas, isolated
+serial auto versus forced timing, a worker sweep, and fixed-count candidate placement. It also
+compares capacities and within-block match placement. The existing `cqe_bench exp6` supplies
+uniform and Zipf workloads in time-sorted, device-sorted and shuffled order.
+
+Build the validation driver from the repository root in the Release Clang/LLVM OpenMP environment.
+
+```bash
+out=results/tmp/validation
+mkdir -p "$out"
+cmake --preset release -DCQE_BUILD_BENCHMARKS=ON -DCQE_BUILD_CALIBRATION=ON
+cmake --build --preset release
+clang++-18 -std=c++20 -O3 -fopenmp=libomp -fPIC -shared \
+  bench/observe_team.cpp -o "$out/libvalidate_ompt.so"
+clang++-18 -std=c++20 -O3 -DNDEBUG -fopenmp=libomp -I include \
+  bench/validate_scans.cpp build/release/libcqe.a -L "$out" -lvalidate_ompt \
+  -Wl,-rpath,'$ORIGIN' -o "$out/validate"
+export OMP_NUM_THREADS=8 OMP_PROC_BIND=close OMP_PLACES=cores OMP_DYNAMIC=FALSE
+OMP_TOOL=disabled "$out/validate" all > "$out/scans.csv"
+OMP_TOOL=enabled OMP_TOOL_LIBRARIES="$PWD/$out/libvalidate_ompt.so" \
+  "$out/validate" all --teams > "$out/teams.csv"
+```
+
+Use the `priority` and `controls` suites to run subsets. `serial` isolates the dense range from
+parallel regions. `first-team` takes one worker budget and times the first scan in a fresh process.
+The timed suites verify each result before timing, calibrate batches to at least 1 ms, and randomize
+operation order within each of seven sample rounds. Divide `elapsed_ns` by `repetitions`. The
+separate team probe checks that the OpenMP tool sees a known team before observing the real scans.
+An empty scan is recorded with zero scan workers.
+
+For a before-and-after comparison, link the same driver against the original and updated Release
+libraries. Alternate which binary runs first. Compare auto both to the forced plan it selected
+and to the fastest eligible forced plan in that run. Use the actual candidate counts to exclude
+forced worker requests that the planner would rule out because the candidate list is too short.
+
+### Equality discovery results
+
+The original library was built from `4c43b04`. The experiment ran under Ubuntu 24.04 on WSL2,
+on an i7-11800H with eight cores, sixteen logical CPUs and 24 MiB of L3, using Clang 18.1.3 and
+LLVM libomp 18.1.3. Release used `-O3 -DNDEBUG`, with AVX2 enabled for the AVX2 translation unit.
+
+The table gives ranges of medians from two alternating-order `priority` comparisons. All rows
+use a worker budget of one and capacity 1,024. The selected forced plan was the quickest eligible
+forced scan for these queries in both comparisons.
+
+| Fixture | Original auto (µs) | Updated auto (µs) | Updated forced index (µs) |
+|---|---:|---:|---:|
+| 128 blocks, absent inside min/max | 0.662–0.675 | 0.039–0.046 | 0.035 |
+| 4,096 blocks, absent inside min/max | 8.38–11.97 | 0.030–0.042 | 0.031–0.039 |
+| 4,096 blocks, one base posting | 11.92–12.10 | 0.834–1.116 | 0.809–1.114 |
+| 4,096 blocks, one base and one delta posting | 13.94–17.66 | 1.486–1.845 | 1.485–2.310 |
+| 4,096 blocks, one delta-only posting | 13.35–17.86 | 0.775–1.214 | 0.742–1.202 |
+
+The original absent-device time tracked the standalone zone pass. The updated path can finish
+from an empty posting view; the rare-device path proceeds directly to scanning its exact blocks.
+Times in the tens of nanoseconds include loop and benchmark-call overhead. The durable result is
+the removal of the all-zone traversal, visible in the absolute difference at 4,096 blocks.
+
+### Dense timestamp anomaly
+
+Four serial-only process runs of the original binary gave median auto/full ratios of 1.036,
+1.016, 1.011 and 0.992. The standalone zone discovery medians were 0.294–0.313 µs, and
+staged discovery plus the forced full scan had medians within about 2 µs of the forced scan.
+Release disassembly confirmed that auto calls the same full-scan entry point. The archived
+44% gap did not reproduce under this control. The original cause could not be established.
+
+### Independent workload
+
+`cqe_bench exp6 --rows 1048576 --capacity 4096 --seed 41` ran on both libraries. Its 240
+automatic cases combine three physical orderings, two device distributions, sixteen timestamp
+ranges, four devices and two worker budgets. The harness verifies `COUNT` and `SUM` against the
+reference and checks how timings vary when the repetition count is doubled.
+
+The twelve absent-device cases went from 0.464–1.186 µs to 0.023–0.072 µs, comparing the
+per-case medians. Across all forty-eight equality cases, median auto latency divided by the best
+eligible forced median in the same run moved from 1.57 to 1.19. The 90th percentile moved from
+24.89 to 2.42. Among the thirty-six cases with matches, the median ratio moved from 1.33 to 1.25
+and the 90th percentile moved from 2.14 to 2.45. This ratio uses sampled timings as an empirical
+best and can fall below one when the samples vary. The same forced configurations also showed
+substantial across-run drift, which limits conclusions about dense equality and narrow ranges.
+
+The uniform rare device had 956 matching rows and occupied 252 of 256 shuffled blocks or one
+device-sorted block. The rare Zipf device had 119 matching rows and occupied 96 shuffled blocks
+or one device-sorted block. Those counts explain why row frequency alone gives a weaker signal
+for scan choice than block occupancy.
+
+Four alternating `holdout-recheck` comparisons isolated four apparent regressions. The shuffled
+uniform median-device query, which selected serial full in both versions, had auto medians of
+573–599 µs before and 559–596 µs after. Its forced median moved with auto. The three timestamp
+queries retained their plans and showed run-to-run variation in both auto and forced timings.
+The original holdout outliers did not establish a repeatable regression.
+
+### Other controlled results
+
+- **Candidate density.** In the original `priority` run, spreading 128 identical matches over
+  1, 8, 32, 64 or 128 blocks gave serial forced-index medians of 1.12, 8.62, 29.04, 67.41 and
+  135.24 µs. The zone map admitted all 128 blocks throughout.
+- **Parallel crossover.** The 16-block forced-zone case favored four workers over eight in
+  calibration (5.17 versus 8.97 µs) and favored eight in both alternating `priority` runs.
+  The large `exp5` scan of 4,096 blocks took 6.66, 3.46, 2.19 and 2.79 ms at budgets 1, 2, 4 and
+  8. The four- and eight-worker sample ranges overlapped. OMPT recorded teams of 1, 2, 4 and 8
+  when the selected scan had enough candidates, and three workers for a forced budget of four
+  or eight over three candidates.
+- **Candidate placement.** At 64 candidate blocks, the original one-worker index medians were
+  72 µs for contiguous IDs and 99 µs for random IDs. The sample ranges overlapped. Random
+  placement was slightly faster at 2,048 candidates in both runs. These results leave the size
+  and cause of a locality effect unresolved. The experiment used repeated queries and collected
+  no cache, TLB or bandwidth counters.
+- **Block capacity.** At fixed 4,096 examined rows, capacities 256, 1,024 and 4,096 produced
+  16, four and one candidate blocks. Original discovery medians were 3.69, 0.64 and 0.12 µs, while
+  the whole zone-map query took 7.82, 5.70 and 5.18 µs. A narrow query matching 16 rows scanned
+  one block at every capacity, which cost 2.20, 1.82 and 7.20 µs end to end. This exposes the
+  trade-off between metadata traversal and unnecessary rows in a candidate block.
+- **Kernel match density.** At one match per 1,024-row block, the original clustered equality
+  fixture took 102 µs for fused execution, 58 µs for scalar selection and 36 µs for AVX2
+  selection at one worker. At 100% matches those medians were 101, 167 and 119 µs. The dense
+  comparison varied by run, so these measurements establish a sparse AVX2 opportunity for this
+  fixture and leave the general crossover unresolved.
+
+The raw output of this run is in [results/validation/](../results/validation/): the CSV files,
+environment records, analysis tables, OpenMP team probes and Release disassembly. The compiled
+binaries, the libraries and the CTest logs are not included, and the host name is removed from
+`host.txt`. The run wrote to `results/tmp/validation/`. Its `run.sh` records the commands, and
+`inspect.py` and `holdout_summary.py` are the summary scripts used with it. All three still use
+that original output path.

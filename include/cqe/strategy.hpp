@@ -13,8 +13,8 @@ enum class ScanStrategy {
 
 struct StrategyEstimates {
   std::size_t total_blocks = 0;
-  std::size_t zone_map_blocks = 0;
-  // A missing count means index scans are unavailable for this predicate.
+  // A missing count excludes that pruning strategy from the decision.
+  std::optional<std::size_t> zone_map_blocks;
   std::optional<std::size_t> index_blocks;
 };
 

@@ -1,0 +1,22 @@
+build_stage=generate elapsed_ns=14390950
+build_stage=zone_mapped_table elapsed_ns=2696204
+build_stage=index elapsed_ns=4071077
+verified=yes repetition_flag=no experiment=exp3 rows=131072 capacity=1024 ordering=device_sorted distribution=uniform seed=7 query_id=common layout=column strategy=zone_map mode=fused kernels= threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp3 rows=131072 capacity=1024 ordering=device_sorted distribution=uniform seed=7 query_id=common layout=column strategy=index mode=fused kernels= threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp3 rows=131072 capacity=1024 ordering=device_sorted distribution=uniform seed=7 query_id=median layout=column strategy=zone_map mode=fused kernels= threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp3 rows=131072 capacity=1024 ordering=device_sorted distribution=uniform seed=7 query_id=median layout=column strategy=index mode=fused kernels= threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp3 rows=131072 capacity=1024 ordering=device_sorted distribution=uniform seed=7 query_id=rare layout=column strategy=zone_map mode=fused kernels= threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp3 rows=131072 capacity=1024 ordering=device_sorted distribution=uniform seed=7 query_id=rare layout=column strategy=index mode=fused kernels= threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp3 rows=131072 capacity=1024 ordering=device_sorted distribution=uniform seed=7 query_id=absent layout=column strategy=zone_map mode=fused kernels= threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp3 rows=131072 capacity=1024 ordering=device_sorted distribution=uniform seed=7 query_id=absent layout=column strategy=index mode=fused kernels= threads=1 first_set=r
+build_stage=generate elapsed_ns=15074754
+build_stage=zone_mapped_table elapsed_ns=924358
+build_stage=index elapsed_ns=3294096
+verified=yes repetition_flag=no experiment=exp3 rows=131072 capacity=1024 ordering=device_sorted distribution=zipf seed=7 query_id=common layout=column strategy=zone_map mode=fused kernels= threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp3 rows=131072 capacity=1024 ordering=device_sorted distribution=zipf seed=7 query_id=common layout=column strategy=index mode=fused kernels= threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp3 rows=131072 capacity=1024 ordering=device_sorted distribution=zipf seed=7 query_id=median layout=column strategy=zone_map mode=fused kernels= threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp3 rows=131072 capacity=1024 ordering=device_sorted distribution=zipf seed=7 query_id=median layout=column strategy=index mode=fused kernels= threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp3 rows=131072 capacity=1024 ordering=device_sorted distribution=zipf seed=7 query_id=rare layout=column strategy=zone_map mode=fused kernels= threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp3 rows=131072 capacity=1024 ordering=device_sorted distribution=zipf seed=7 query_id=rare layout=column strategy=index mode=fused kernels= threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp3 rows=131072 capacity=1024 ordering=device_sorted distribution=zipf seed=7 query_id=absent layout=column strategy=zone_map mode=fused kernels= threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp3 rows=131072 capacity=1024 ordering=device_sorted distribution=zipf seed=7 query_id=absent layout=column strategy=index mode=fused kernels= threads=1 first_set=r

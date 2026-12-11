@@ -51,7 +51,9 @@ ExecutionPlan choose_strategy(const StrategyEstimates& estimates, int max_thread
     }
   };
   consider(ScanStrategy::Full, estimates.total_blocks);
-  consider(ScanStrategy::ZoneMap, estimates.zone_map_blocks);
+  if (estimates.zone_map_blocks) {
+    consider(ScanStrategy::ZoneMap, *estimates.zone_map_blocks);
+  }
   if (estimates.index_blocks) {
     consider(ScanStrategy::Index, *estimates.index_blocks);
   }

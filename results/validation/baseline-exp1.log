@@ -1,0 +1,9 @@
+build_stage=generate elapsed_ns=6571583
+build_stage=row_store elapsed_ns=2945424
+build_stage=column_store elapsed_ns=3769825
+verified=yes repetition_flag=no experiment=exp1 rows=131072 capacity=1024 ordering=time_sorted distribution=uniform seed=7 query_id=narrow layout=row strategy=full mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp1 rows=131072 capacity=1024 ordering=time_sorted distribution=uniform seed=7 query_id=narrow layout=column strategy=full mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp1 rows=131072 capacity=1024 ordering=time_sorted distribution=uniform seed=7 query_id=wide layout=row strategy=full mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp1 rows=131072 capacity=1024 ordering=time_sorted distribution=uniform seed=7 query_id=wide layout=column strategy=full mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp1 rows=131072 capacity=1024 ordering=time_sorted distribution=uniform seed=7 query_id=common layout=row strategy=full mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp1 rows=131072 capacity=1024 ordering=time_sorted distribution=uniform seed=7 query_id=common layout=column strategy=full mode=fused threads=1 first_set=r

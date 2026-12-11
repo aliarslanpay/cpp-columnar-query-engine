@@ -325,12 +325,17 @@ AutoExecution auto_scan(const IndexedTable& indexed, const Query& query, int max
 #endif
 
   const ZoneMappedTable& table = indexed.table();
-  const auto zone_candidates = table.zone_map().candidate_blocks(query.predicate);
-  StrategyEstimates estimates{table.zone_map().layout().block_count(), zone_candidates.size(), {}};
+  StrategyEstimates estimates{table.zone_map().layout().block_count(), {}, {}};
+  std::vector<std::size_t> zone_candidates;
   PostingView index_candidates;
   if (const auto* equals = std::get_if<DeviceEquals>(&query.predicate)) {
+    // The postings are exact for equality. Use them directly to avoid visiting
+    // the zones, which can admit additional blocks containing no matching rows.
     index_candidates = indexed.device_index().candidate_blocks(equals->value);
     estimates.index_blocks = index_candidates.size();
+  } else {
+    zone_candidates = table.zone_map().candidate_blocks(query.predicate);
+    estimates.zone_map_blocks = zone_candidates.size();
   }
 
   const ExecutionPlan plan = choose_strategy(estimates, max_threads);

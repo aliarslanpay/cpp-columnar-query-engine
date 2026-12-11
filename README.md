@@ -152,11 +152,13 @@ are described in [docs/DESIGN.md](docs/DESIGN.md).
 - After every successful append, the columns, zone maps and index postings match a table
   built from scratch over the same rows. A failed append leaves the table unchanged.
 
-## Measured results
+## Archived measurements
 
 All numbers come from the raw files in [results/](results/), on one machine (Intel Core
 i7-11800H, WSL2), with warm caches and five samples per configuration. Conditions, commands and
-the full tables are in [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md).
+the full tables are in [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md). See the
+[controlled scan validation](docs/MEASUREMENTS.md#controlled-scan-validation) for the comparison
+of the original planner with automatic equality scans that use the device index for discovery.
 
 For results beyond the v0.1 summary below, see [Phase 7](docs/MEASUREMENTS.md#phase-7).
 
@@ -194,8 +196,8 @@ nanoseconds per query:
 - In memory only. Appends are exclusive: no reader may use the table during an append.
 - Selection-vector filters use AVX2 when available and fall back to scalar otherwise.
   Set `ScanOptions::kernels` to `KernelChoice::Scalar` to force scalar filters for one call.
-  Fused loops and `sum_selected` are scalar C++. What machine code the compiler generates for
-  them (branches, vector instructions) has not been inspected and is not claimed.
+  Fused loops and `sum_selected` are scalar C++. The compiler and build flags determine the
+  generated branch and vector instructions.
 - The cost-model coefficients were fitted on one machine for fused scans, warm caches and
   1,024-row blocks.
 - Measurements use small warm fixtures on a WSL2 virtual machine. They describe this setup and

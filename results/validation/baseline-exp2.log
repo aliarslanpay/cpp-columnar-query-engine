@@ -1,0 +1,28 @@
+build_stage=generate elapsed_ns=5145917
+build_stage=zone_mapped_table elapsed_ns=2973274
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=time_sorted distribution=uniform seed=7 query_id=range_0 layout=column strategy=full mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=time_sorted distribution=uniform seed=7 query_id=range_0 layout=column strategy=zone_map mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=time_sorted distribution=uniform seed=7 query_id=range_0.001 layout=column strategy=full mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=time_sorted distribution=uniform seed=7 query_id=range_0.001 layout=column strategy=zone_map mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=time_sorted distribution=uniform seed=7 query_id=range_0.01 layout=column strategy=full mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=time_sorted distribution=uniform seed=7 query_id=range_0.01 layout=column strategy=zone_map mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=time_sorted distribution=uniform seed=7 query_id=range_0.1 layout=column strategy=full mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=time_sorted distribution=uniform seed=7 query_id=range_0.1 layout=column strategy=zone_map mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=time_sorted distribution=uniform seed=7 query_id=range_0.5 layout=column strategy=full mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=time_sorted distribution=uniform seed=7 query_id=range_0.5 layout=column strategy=zone_map mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=time_sorted distribution=uniform seed=7 query_id=range_1 layout=column strategy=full mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=time_sorted distribution=uniform seed=7 query_id=range_1 layout=column strategy=zone_map mode=fused threads=1 first_set=r
+build_stage=generate elapsed_ns=6558254
+build_stage=zone_mapped_table elapsed_ns=1053944
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=shuffled distribution=uniform seed=7 query_id=range_0 layout=column strategy=full mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=shuffled distribution=uniform seed=7 query_id=range_0 layout=column strategy=zone_map mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=shuffled distribution=uniform seed=7 query_id=range_0.001 layout=column strategy=full mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=shuffled distribution=uniform seed=7 query_id=range_0.001 layout=column strategy=zone_map mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=shuffled distribution=uniform seed=7 query_id=range_0.01 layout=column strategy=full mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=shuffled distribution=uniform seed=7 query_id=range_0.01 layout=column strategy=zone_map mode=fused threads=1 first_set=r
+verified=yes repetition_flag=yes experiment=exp2 rows=131072 capacity=1024 ordering=shuffled distribution=uniform seed=7 query_id=range_0.1 layout=column strategy=full mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=shuffled distribution=uniform seed=7 query_id=range_0.1 layout=column strategy=zone_map mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=shuffled distribution=uniform seed=7 query_id=range_0.5 layout=column strategy=full mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=shuffled distribution=uniform seed=7 query_id=range_0.5 layout=column strategy=zone_map mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=shuffled distribution=uniform seed=7 query_id=range_1 layout=column strategy=full mode=fused threads=1 first_set=r
+verified=yes repetition_flag=no experiment=exp2 rows=131072 capacity=1024 ordering=shuffled distribution=uniform seed=7 query_id=range_1 layout=column strategy=zone_map mode=fused threads=1 first_set=r

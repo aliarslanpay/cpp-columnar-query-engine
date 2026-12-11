@@ -169,15 +169,18 @@ the race. With every increment kept as its own load and store, it reported the r
 
 `auto_scan()` discovers candidates once and reuses them:
 
-1. It computes the zone-map candidates for any predicate and, for an equality, the index
-   postings.
-2. `choose_strategy()` receives only the counts: total blocks, zone-map candidates and, if
-   available, index candidates. It never executes the predicate on rows to learn the match count.
-3. The chosen scan runs on the candidate list already obtained; there is no second metadata pass.
+1. It computes zone-map candidates for a timestamp range and looks up exact device postings for
+   an equality. The device index covers both the base and the append delta.
+2. `choose_strategy()` receives the total block count and the count for the available pruning
+   strategy. It can also choose a full scan.
+3. A pruning scan reuses the candidate list already obtained.
 
-Discovery and the decision are part of the timed `auto_scan` call. The zone-map pass also runs
-for equality predicates, where the index usually decides; its cost is visible in the
-measurements.
+Discovery and the decision are part of the timed `auto_scan` call. For a device equality, each
+posting is a block that the zone map would admit, and the zone map can admit false positives.
+Using postings gives equality planning one index lookup even when no rows match. The planner
+can still choose full scan for dense postings. Forced zone-map equality scans remain available
+for comparisons. A zone-map candidate list can qualify for a larger team by including false
+positives, since the planner caps each team by candidate count.
 
 **Cost model.** A serial full scan costs `658.25 ns × total blocks` (the contiguous column loop).
 Every other plan uses the block executor and costs `setup(w) + rate(w) × candidate blocks` for a
