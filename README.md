@@ -126,7 +126,8 @@ include/cqe/   public headers: data model, stores, block layout, zone map, devic
                kernels, parallel block scan, cost model, executor, generator, reference
 src/           implementations (library target `cqe`)
 tests/         GoogleTest suites, the allocation-failure test, OpenMP/TSan control programs
-bench/         calibration, append and ordering benchmarks, coefficient fit, result summary
+bench/         cqe_bench, validate_scans.cpp, calibration, append and ordering benchmarks,
+               and analysis scripts
 results/       raw benchmark output used by docs/MEASUREMENTS.md
 docs/          DESIGN.md and MEASUREMENTS.md
 ```

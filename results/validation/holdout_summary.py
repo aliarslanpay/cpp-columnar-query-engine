@@ -6,8 +6,14 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-base = Path(__file__).parent
-spec = importlib.util.spec_from_file_location('analyze', base.parents[2] / 'bench' / 'analyze.py')
+base = Path(__file__).resolve().parent
+for parent in base.parents:
+    analyzer_path = parent / 'bench' / 'analyze.py'
+    if analyzer_path.is_file():
+        break
+else:
+    raise FileNotFoundError(f'Could not find bench/analyze.py above {base}')
+spec = importlib.util.spec_from_file_location('analyze', analyzer_path)
 a = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(a)
 

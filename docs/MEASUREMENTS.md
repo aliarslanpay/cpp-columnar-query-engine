@@ -968,10 +968,12 @@ operation order within each of seven sample rounds. Divide `elapsed_ns` by `repe
 separate team probe checks that the OpenMP tool sees a known team before observing the real scans.
 An empty scan is recorded with zero scan workers.
 
-For a before-and-after comparison, link the same driver against the original and updated Release
-libraries. Alternate which binary runs first. Compare auto both to the forced plan it selected
-and to the fastest eligible forced plan in that run. Use the actual candidate counts to exclude
-forced worker requests that the planner would rule out because the candidate list is too short.
+For a before-and-after comparison, use separate checkouts of `4c43b04` and `9b6362a`. Compile
+the same driver twice, using the headers and Release library from the corresponding checkout
+each time. Run `priority` once with the original binary first and once with the updated binary
+first. Compare auto both to the forced plan it selected and to the fastest eligible forced plan
+in that run. Use the actual candidate counts to exclude forced worker requests that the planner
+would rule out because the candidate list is too short.
 
 ### Equality discovery results
 
@@ -1019,6 +1021,12 @@ and the 90th percentile moved from 2.14 to 2.45. This ratio uses sampled timings
 best and can fall below one when the samples vary. The same forced configurations also showed
 substantial across-run drift, which limits conclusions about dense equality and narrow ranges.
 
+Recompute the ratios from the archived CSVs by running this command from the repository root.
+
+```bash
+python3 results/validation/holdout_summary.py holdout-before.csv holdout-after.csv
+```
+
 The uniform rare device had 956 matching rows and occupied 252 of 256 shuffled blocks or one
 device-sorted block. The rare Zipf device had 119 matching rows and occupied 96 shuffled blocks
 or one device-sorted block. Those counts explain why row frequency alone gives a weaker signal
@@ -1060,6 +1068,6 @@ The original holdout outliers did not establish a repeatable regression.
 The raw output of this run is in [results/validation/](../results/validation/): the CSV files,
 environment records, analysis tables, OpenMP team probes and Release disassembly. The compiled
 binaries, the libraries and the CTest logs are not included, and the host name is removed from
-`host.txt`. The run wrote to `results/tmp/validation/`. Its `run.sh` records the commands, and
-`inspect.py` and `holdout_summary.py` are the summary scripts used with it. All three still use
-that original output path.
+`host.txt`. The run wrote to `results/tmp/validation/`. Its `run.sh` records the original
+commands and output path. The analysis scripts `inspect.py` and `holdout_summary.py` read the
+CSV filenames given on the command line relative to their own directory.
