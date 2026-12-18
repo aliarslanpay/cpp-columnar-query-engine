@@ -1,10 +1,63 @@
 # Columnar Query-Execution Prototype
 
+[![CI](https://github.com/aliarslanpay/cpp-columnar-query-engine/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aliarslanpay/cpp-columnar-query-engine/actions/workflows/ci.yml)
+
 A small C++20 in-memory columnar query-execution prototype. It studies how per-block metadata
 (zone maps) and a block index let a scan skip data, when skipping stops paying off, and what
 OpenMP parallel block scans cost and gain. Every execution mode is checked against an
 independent row-wise reference, and the measurements are reported with their raw data and
 conditions.
+
+## Performance highlights
+
+Medians from archived runs on one machine (Intel Core i7-11800H, WSL2, Clang 18.1.3 with `-O3`),
+with warm data and blocks of 1,024 rows. Each time is the range of the medians from two runs, with
+seven samples per median in the equality row and five in the others.
+
+| Query | Baseline | Compared with | Source version |
+|---|---:|---:|---|
+| Equality, automatic mode, 4,096 blocks, one listed by the index | 11.92–12.10 µs (original) | 0.834–1.116 µs (updated) | `4c43b04`; updated code later published in `9b6362a` |
+| 0.1% timestamp range, 10,485,760 rows in time order | 9.67–11.03 ms (full scan) | 25.1–28.5 µs (zone map) | `4c43b04` |
+| The same range and rows, shuffled | 10.78–11.45 ms (full scan) | 10.87–11.89 ms (zone map) | `4c43b04` |
+| Range over all 10,485,760 rows, zone-map scan | 11.90–16.72 ms (worker budget 1) | 4.03–5.38 ms (worker budget 4) | `4c43b04` |
+
+- **Equality discovery.** Both times are end-to-end automatic execution with a worker budget of 1:
+  candidate discovery, strategy choice and the scan of one block. They do not time discovery on
+  its own. The original code checked the min/max of all 4,096 blocks before it chose the index
+  scan; the current code reads only the index postings
+  ([comparison](docs/MEASUREMENTS.md#equality-discovery-results)). The updated times were measured
+  before commit `9b6362a`, with the corresponding implementation later published in it. The raw
+  files of those runs do not record a commit.
+- **Pruning depends on row order.** In time order the zone map scanned 12 of 10,240 blocks. After
+  shuffling it scanned all of them, with no consistent gain over the full scan
+  ([Experiment 2](docs/MEASUREMENTS.md#experiment-2-selectivity-and-ordering)).
+- **Parallel gains level off.** A worker budget of 8 took 5.29–5.35 ms on the last query, no clear
+  gain over a budget of 4
+  ([Experiment 5](docs/MEASUREMENTS.md#experiment-5-workers-and-candidate-rows)).
+
+The last three rows are historical. They time forced scans from before the equality change, which
+modified only the automatic mode, and those configurations were not measured again. Across all
+configurations of those two runs, the median change between runs was 27.89%, so treat the ratios
+as approximate.
+
+## Where to look first
+
+- **Pruning safety.** The skip test returns true if and only if the closed zone-map and predicate
+  intervals are disjoint. Overlap does not mean that a block has a matching row, so its rows are
+  still filtered. The tests evaluate the rows of skipped blocks with the reference
+  ([design](docs/DESIGN.md#zone-maps-and-pruning-safety)).
+- **Parallel reduction.** Each worker writes one partial result to its own aligned slot, with no
+  atomics or critical sections. The ThreadSanitizer build uses the Archer tool, and control
+  programs check that it reports a real race and accepts correct OpenMP code
+  ([design](docs/DESIGN.md#openmp-reduction)).
+- **Append failure safety.** All work that can fail happens before anything visible changes. A
+  test fails each allocation of an append in turn and checks that the table is intact
+  ([design](docs/DESIGN.md#append-only-maintenance),
+  [test](tests/test_append_allocation.cpp)).
+- **Strategy choice.** The cost model is fitted from raw calibration data by a script, and its
+  choices are compared with every eligible forced plan
+  ([design](docs/DESIGN.md#automatic-strategy-selection),
+  [Experiment 6](docs/MEASUREMENTS.md#experiment-6-automatic-plan-selection)).
 
 ## What it is
 
@@ -30,8 +83,7 @@ conditions.
 
 It is not a database and makes no production-readiness claim. There is no SQL parser, no joins,
 no `GROUP BY`, no NULLs, no floating-point columns, no updates or deletes, no persistence, no
-concurrent writes (append is exclusive), and no distributed execution. A GitHub Actions workflow is
-configured in [.github/workflows/ci.yml](.github/workflows/ci.yml); no hosted CI result is claimed.
+concurrent writes (append is exclusive), and no distributed execution.
 
 ## Build and test from a clean clone
 
@@ -69,6 +121,12 @@ Every preset builds the project code with `-Wall -Wextra -Wpedantic -Wshadow -Wc
 -Werror` and writes to `build/<preset>`. The `tsan` preset adds five OpenMP/ThreadSanitizer
 control checks built from four small programs. One program contains a deliberate data race;
 its check passes only if ThreadSanitizer reports that race.
+
+The [CI workflow](.github/workflows/ci.yml) builds and tests four configurations on GitHub-hosted
+Ubuntu 24.04 runners for pushes and pull requests to `main`: `release` with the benchmark
+program, `release` with `CQE_AVX2=OFF`, `asan-ubsan` and `tsan`. All four passed in the
+[hosted run for commit `7f63c2c`](https://github.com/aliarslanpay/cpp-columnar-query-engine/actions/runs/50330408519).
+CI checks correctness only; no timing from hosted runners is reported.
 
 The build option `CQE_AVX2` defaults to `ON`. Set `-DCQE_AVX2=OFF` at configure time for a
 scalar-only build. To record the environment from the release build under WSL, run these
@@ -164,7 +222,8 @@ of the original planner with automatic equality scans that use the device index 
 For results beyond the v0.1 summary below, see [Phase 7](docs/MEASUREMENTS.md#phase-7).
 
 Equality predicates on a 131,072-row fixture (128 blocks of 1,024 rows), worker budget 8, median
-nanoseconds per query:
+nanoseconds per query. The Auto column was measured with the original planner, before equality
+discovery used only the index:
 
 | Device | Blocks listed by the index | Full scan | Index scan | Auto (end to end) |
 |---|---:|---:|---:|---:|
@@ -183,7 +242,7 @@ nanoseconds per query:
 - Across 16 configurations that scanned all 128 blocks, a worker budget of 4 gave a
   1.6–5.8× speedup over a budget of 1. A budget of 8 reduced median query time in 6
   configurations and increased it in 10. In three configurations with widely spread
-  4-worker samples, the median time fell by 39–47%. In the other 13, the change ranged
+  budget-4 samples, the median time fell by 39–47%. In the other 13, the change ranged
   from 2% lower to 19% higher.
 - The auto timings come from the same fixture that the cost model was fitted on, so they are
   not an independent evaluation of the selector.
