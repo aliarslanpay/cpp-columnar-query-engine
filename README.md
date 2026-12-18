@@ -30,8 +30,8 @@ conditions.
 
 It is not a database and makes no production-readiness claim. There is no SQL parser, no joins,
 no `GROUP BY`, no NULLs, no floating-point columns, no updates or deletes, no persistence, no
-concurrent writes (append is exclusive), and no distributed execution. No continuous-integration
-setup is included, so no hosted CI result is claimed.
+concurrent writes (append is exclusive), and no distributed execution. A GitHub Actions workflow is
+configured in [.github/workflows/ci.yml](.github/workflows/ci.yml); no hosted CI result is claimed.
 
 ## Build and test from a clean clone
 

@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Building cqe_bench registers bench.smoke. That test compares the scalar and AVX2
+          # kernels, so it cannot run in the scalar build and fails on a machine without AVX2.
+          - name: release
+            preset: release
+            options: -DCQE_BUILD_BENCHMARKS=ON
+          - name: release-scalar
+            preset: release
+            options: -DCQE_AVX2=OFF
+          - name: asan-ubsan
+            preset: asan-ubsan
+          - name: tsan
+            preset: tsan
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The runner image has newer CMake and Ninja releases in /usr/local/bin. Putting /usr/bin
+      # first selects the Ubuntu 24.04 packages that the README documents.
+      - name: Install the toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 libomp-18-dev libstdc++-13-dev cmake ninja-build python3
+          echo /usr/bin >> "$GITHUB_PATH"
+
+      - name: Show the toolchain
+        run: |
+          clang++-18 --version
+          cmake --version
+          ninja --version
+          python3 --version
+          dpkg-query -W libomp5-18 libstdc++-13-dev
+          sudo sysctl vm.mmap_rnd_bits
+
+      # Clang uses the newest installed GCC, which is 14 on the runner image. The extra compiler
+      # argument selects the documented libstdc++ 13 and leaves the preset's flags unchanged.
+      - name: Configure
+        run: >-
+          cmake --preset ${{ matrix.preset }}
+          "-DCMAKE_CXX_COMPILER=clang++-18;--gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13"
+          ${{ matrix.options }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Show the build and machine record
+        run: build/${{ matrix.preset }}/cqe_environment
+
+      # Run first and verbosely, so the log shows the Archer banner and the expected race report,
+      # and an unsuitable runner fails here. The full suite below includes these checks again.
+      - name: Check ThreadSanitizer with OpenMP and Archer
+        if: matrix.preset == 'tsan'
+        run: ctest --preset tsan -L omp_tsan --verbose --timeout 300
+
+      # Tests run one at a time because many of them start up to eight OpenMP threads.
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }} --output-on-failure --timeout 300
+
+      - name: Upload logs after a failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}-logs-${{ github.run_attempt }}
+          path: |
+            build/${{ matrix.preset }}/CMakeFiles/CMakeConfigureLog.yaml
+            build/${{ matrix.preset }}/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+          retention-days: 7
