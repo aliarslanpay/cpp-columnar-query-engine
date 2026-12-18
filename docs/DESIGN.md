@@ -33,9 +33,9 @@ conservative a-priori bound before generating; that bound implies the invariant.
 
 `reference_evaluate()` is a plain row-wise loop over the rows as generated. It depends only on
 `types.hpp` and shares no code with storage, metadata, indexes or kernels, so a bug in shared code
-cannot appear in both the result and the expected value. It does not check the invariant (that
-check is storage code); the invariant is its precondition, and UBSan reports a violation in the
-sanitizer build.
+cannot appear in both the result and the expected value. The amount-total invariant is a
+precondition checked by storage. UBSan detects signed overflow in executed additions. A query
+can finish without overflow even if the input violates the invariant.
 
 ## Storage
 
@@ -121,8 +121,8 @@ time.
   buffer (`select_range`, `select_equals`) and then sums `amount` only at those offsets
   (`sum_selected`, late materialization). Offsets are `uint32_t`; the limit applies to the
   actual size of the scanned block (at most 2^32 rows), not to the configured capacity. The
-  kernels write the current offset unconditionally and advance by the match result, so the source
-  has no data-dependent branch; the machine code is not claimed.
+  scalar kernels write the current offset unconditionally and advance by the match result.
+  AVX2 kernels compact matching lanes using masks and handle the tail with scalar comparisons.
 - **Statistics** (`stats.hpp`) report blocks total, scanned and skipped, rows examined and
   matched. Rows of skipped blocks never count as examined, and the tests check these invariants
   after every zone-map execution.
@@ -143,13 +143,13 @@ returns the field-wise sum of the per-block partials.
    sharing.
 4. The slots are combined after the region's join, which makes every write visible. If the
    runtime provides a smaller team, unused slots still hold zeros.
-5. One effective worker, or a build without OpenMP, uses the serial loop.
+5. A request capped at one worker, or a build without OpenMP, uses the serial loop.
 
 The result does not depend on the thread count or the schedule: integer addition is associative
 and commutative, and the amount-total invariant keeps every partial and every combination in
-range. The tests compare whole `Execution` values (result and statistics) for 1, 2, 4 and 8
-threads against the serial baseline and the reference, and one test checks that a request for
-four threads really uses at least two.
+range. For a fixed strategy the tests compare whole `Execution` values at worker budgets
+1, 2, 4 and 8 against the serial baseline and check results against the reference. One test
+checks that a request for four threads really uses at least two.
 
 **ThreadSanitizer.** TSan reports false races in OpenMP code unless the runtime tells it about
 OpenMP synchronization. The `tsan` preset uses LLVM libomp with its Archer tool. Five control
@@ -183,10 +183,11 @@ for comparisons. A zone-map candidate list can qualify for a larger team by incl
 positives, since the planner caps each team by candidate count.
 
 **Cost model.** A serial full scan costs `658.25 ns × total blocks` (the contiguous column loop).
-Every other plan uses the block executor and costs `setup(w) + rate(w) × candidate blocks` for a
-measured team size `w`:
+Every other plan uses the block executor and costs `setup(w) + rate(w) × candidate blocks`.
+The calibration recorded the requested worker limit `w`. The actual OpenMP team size can be
+smaller and was not recorded.
 
-| Workers | Setup (ns) | Rate (ns per block) |
+| Requested workers | Setup (ns) | Rate (ns per block) |
 |---:|---:|---:|
 | 1 | 0.00 | 819.56 |
 | 2 | 1278.88 | 350.88 |
@@ -195,21 +196,21 @@ measured team size `w`:
 
 The selector starts from the serial full scan, returns at once for an empty table, and chooses a
 serial zone-map or index scan when that strategy has zero candidates. Otherwise it considers each
-eligible strategy at each measured team size that fits the worker budget and does not exceed the
+eligible strategy at each calibrated worker limit that fits the budget and does not exceed the
 candidate count, and keeps a plan only if it is strictly cheaper, so ties keep the earlier plan.
 
 **Calibration.** `bench/calibrate.cpp` times every forced strategy, the two discovery steps and
 auto, for worker budgets 1, 2, 4 and 8, on a fixed 131,072-row fixture with 1,024-row blocks.
 `bench/fit_costs.py results/scan-calibration.csv` reproduces the constants above: for each forced
 configuration it takes the median per-call time, subtracts the separately measured discovery
-time for zone-map and index scans, and fits a line through two anchors per team size (the
-smallest candidate count that supports the team and the dense 128-block case), clamping a
+time for zone-map and index scans, and fits a line through two anchors per worker budget (the
+smallest candidate count at least as large as the budget and the dense 128-block case), clamping a
 negative intercept to zero. Range and equality observations get equal weight at each anchor.
 
 **Limits.** The model is a heuristic for fused scans, warm caches, 1,024-row blocks and one
 machine. Other capacities use the same per-block costs. The coefficients come from one run of
 five samples per configuration; a second run on the same fixture gives noticeably different
-multi-worker coefficients (see MEASUREMENTS.md). The auto measurements use the fitting fixture,
+multi-worker coefficients (see MEASUREMENTS.md). The calibration's auto rows use the fitting fixture,
 so they are not an independent test of the selector.
 
 ## Append-only maintenance

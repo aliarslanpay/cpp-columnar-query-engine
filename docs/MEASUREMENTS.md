@@ -8,7 +8,7 @@ executor uses only the index postings for equality discovery. The
 ## What was measured, and what was not
 
 Phase 7 compares row and column layouts, full and pruned scans, equality indexes, execution
-modes, selection kernels and worker counts. It also tests the fitted selector on separate data.
+modes, selection kernels and worker budgets. It also tests the fitted selector on separate data.
 The v0.1 sections retain the original calibration, discovery, index build, ordering and append
 results. Experiment 7 uses the existing append measurement.
 
@@ -35,7 +35,9 @@ count.
 The compiler was Clang 18.1.3 (1ubuntu1). The Release flags were `-O3 -DNDEBUG`, with LTO
 disabled. Only `src/kernels_avx2.cpp` used `-mavx2`. AVX2 was compiled and supported. OpenMP was
 enabled with `OMP_NUM_THREADS=8`, `OMP_PROC_BIND=close`, `OMP_PLACES=cores` and
-`OMP_DYNAMIC=FALSE`. The runtime reported a maximum of 8 threads.
+`OMP_DYNAMIC=FALSE`. The runtime reported a maximum of 8 threads. Phase 7 records requested
+worker limits (`threads` for forced scans, `auto_threads` for the chosen plan) and the auto
+budget (`max_threads`). Actual team sizes were recorded separately in the controlled OMPT probes.
 
 ### Commands, raw files and timing
 
@@ -459,9 +461,9 @@ Raw file in `r-first/`: `exp5-10485760-1024.csv`. Use the primary analysis comma
 | 10240 | 4 | 100 | 100 | 5382 [5178, 5492] | 1948 | 1948 | 0.3219 |
 | 10240 | 8 | 100 | 100 | 5352 [5090, 5407] | 1959 | 1959 | 0.3201 |
 
-On 10,485,760 rows, all three multi-worker budgets were slower than one worker at the eight-
-block width. At the 512-block width, four workers had the lowest primary median. When the range
-covered the table, four and eight workers had nearly equal medians (5,382 and 5,352
+On 10,485,760 rows, all three multi-worker budgets were slower than budget 1 at the eight-
+block width. At the 512-block width, budget 4 had the lowest primary median. When the range
+covered the table, budgets 4 and 8 had nearly equal medians (5,382 and 5,352
 microseconds). Their sample ranges overlapped.
 
 ### Experiment 6. Automatic plan selection
@@ -474,16 +476,34 @@ equality queries. Budgets are one and eight workers. The fitted constants still 
 Between runs, the absolute change in the r median across these configurations was 29.23% at the
 median and 127.02% at p90.
 
-Both runs use `exp6-1048576-1024.csv`. Run the primary and repeat analysis commands above.
-Each query/budget is compared with all legal forced strategies and worker counts up to that
-budget. The ratio uses the measured end-to-end auto median, including discovery and selection,
-divided by the fastest forced median for that query. Nonbest counts compare the selected
-strategy and worker count with the measured fastest forced plan, allowing ties.
+Use `exp6-1048576-1024.csv` in each run separately. Group by ordering, distribution, `query_id`
+and `max_threads`. Check that COUNT and SUM agree, then take the median of
+`elapsed_ns / repetitions` over the five `repetition_set=r` samples for auto and each forced
+(`strategy`, `threads`) pair.
 
-| Run | Decisions | Auto/best median [min, max] | p90 | Nonbest |
-|---|---:|---:|---:|---:|
-| r-first | 240 | 1.324 [0.623, 194.018] | 2.308 | 112 |
-| 2r-first | 240 | 1.436 [0.544, 112.572] | 4.784 | 122 |
+- **Within budget (historical).** This is the comparison in `bench/analyze.py` and the archived
+  `analysis.txt` files. Take the lowest forced median over full and zone-map scans,
+  plus index scans for equality, at requests of 1, 2, 4 or 8 up to `max_threads`.
+- **Planner-eligible.** For the measured planner (`4c43b04`), apply one further filter before
+  taking the minimum. Keep a forced pair if `threads == 1` or `threads <= blocks_scanned`,
+  using that forced scan's candidate count. This keeps serial requests even for empty scans.
+
+Divide the end-to-end auto median (including discovery and selection) by each minimum.
+Count a decision as nonbest if the forced median for (`auto_strategy`, `auto_threads`) exceeds
+that minimum. Ties count as best. Report the median and nearest-rank p90 across decisions.
+
+| Run | Comparison | Auto/best median [min, max] | p90 | Nonbest / decisions |
+|---|---|---:|---:|---:|
+| r-first | Within budget | 1.324 [0.623, 194.018] | 2.308 | 112/240 |
+| r-first | Planner-eligible | 1.324 [0.623, 194.018] | 2.308 | 111/240 |
+| 2r-first | Within budget | 1.436 [0.544, 112.572] | 4.784 | 122/240 |
+| 2r-first | Planner-eligible | 1.436 [0.544, 109.989] | 4.784 | 121/240 |
+
+Both aggregate medians are unchanged. In each run only the `time_sorted`, Zipf, `range_5`
+decision at budget 8 changes classification. The fastest forced scan (`zone_map/4`) requested
+four workers for three candidate blocks. Auto chose the fastest eligible pair, `zone_map/2`.
+
+The gap counts and examples below use the historical within-budget comparison.
 
 In r-first, 63 of the 112 nonbest choices had a forced-plan gap below the experiment's median
 run-to-run change, and 90 were below its p90. Comparing the same two plans across runs, 75 gaps
@@ -698,7 +718,7 @@ time order; it matches 1,048 rows (0.0999%). The reference result, COUNT 1,048 a
 **Scans (`cqe_calibrate`):**
 
 - Clock: `std::chrono::steady_clock`. One untimed warm-up call per configuration, which also
-  creates the OpenMP team.
+  starts the OpenMP team for parallel scans.
 - Repetitions start at 1 and double until one batch of calls takes at least 5 ms. Then five
   samples are timed with that repetition count.
 - Before every call an empty `asm volatile` statement with a `"memory"` clobber takes the column
@@ -809,11 +829,11 @@ budgets 1, 4 and 8:
   zone-map scan from 12841 ns to 4931 ns, and a budget of 8 was slower (6750 ns). With one
   candidate block only one worker runs, yet the budget-8 median (1376 ns) was higher than the
   serial one (991 ns); this was not investigated.
-- **4 workers against 8.** Over all 16 forced and auto configurations that scan 128 blocks, a
+- **Budgets 4 and 8.** Over all 16 forced and auto configurations that scan 128 blocks, a
   budget of 4 was 3.2 to 5.8 times faster than a budget of 1, apart from the three bimodal cases
   below. A budget of 8 was between 2% faster and 19% slower than a budget of 4 in 13 of the 16
   configurations. In the other three (`device_rare` full and zone map, `range_128` auto), the
-  4-worker samples were bimodal, for example 26233 to 48412 ns for the `device_rare` full scan.
+  budget-4 samples were bimodal, for example 26233 to 48412 ns for the `device_rare` full scan.
 - **An unexplained auto result.** For `range_128` at budget 1, the cost model picks the serial
   full scan (predicted 84256 ns against 104904 ns for a serial zone-map scan), so auto should cost
   about one forced serial full scan plus a zone-map pass (655 ns). It took 147193 ns
@@ -927,13 +947,13 @@ run-to-run variation visible; the source does not use it.
 | Coefficient | From `scan-calibration.csv` (used) | From `scan-calibration-final.csv` |
 |---|---:|---:|
 | Serial contiguous full scan, ns per block | 658.25 | 700.03 |
-| 1 worker: setup ns, ns per block | 0.00, 819.56 | 0.00, 817.23 |
-| 2 workers: setup ns, ns per block | 1278.88, 350.88 | 1147.84, 364.54 |
-| 4 workers: setup ns, ns per block | 1085.69, 260.72 | 1305.06, 192.95 |
-| 8 workers: setup ns, ns per block | 2566.59, 182.35 | 3479.81, 183.47 |
+| Budget 1, setup ns, ns per block | 0.00, 819.56 | 0.00, 817.23 |
+| Budget 2, setup ns, ns per block | 1278.88, 350.88 | 1147.84, 364.54 |
+| Budget 4, setup ns, ns per block | 1085.69, 260.72 | 1305.06, 192.95 |
+| Budget 8, setup ns, ns per block | 2566.59, 182.35 | 3479.81, 183.47 |
 
-The 4-worker dense anchor moved from 34458 ns to 26002 ns between the runs. In the fitting run,
-8 workers beat 4 at 128 blocks; in the final run, 4 workers were faster in most 128-block
+The budget-4 dense anchor moved from 34458 ns to 26002 ns between the runs. In the fitting run,
+budget 8 beat 4 at 128 blocks. In the final run, budget 4 was faster in most 128-block
 configurations. A selector fitted on five samples of one run inherits that noise.
 
 ## Controlled scan validation
@@ -971,9 +991,10 @@ An empty scan is recorded with zero scan workers.
 For a before-and-after comparison, use separate checkouts of `4c43b04` and `9b6362a`. Compile
 the same driver twice, using the headers and Release library from the corresponding checkout
 each time. Run `priority` once with the original binary first and once with the updated binary
-first. Compare auto both to the forced plan it selected and to the fastest eligible forced plan
-in that run. Use the actual candidate counts to exclude forced worker requests that the planner
-would rule out because the candidate list is too short.
+first. Compare auto with the forced plan it selected and the fastest forced scan within budget
+that passes the candidate-count filter in [Experiment 6](#experiment-6-automatic-plan-selection).
+For a comparison limited to plans the updated planner can select, also exclude zone-map scans
+for equality.
 
 ### Equality discovery results
 
@@ -982,8 +1003,8 @@ on an i7-11800H with eight cores, sixteen logical CPUs and 24 MiB of L3, using C
 LLVM libomp 18.1.3. Release used `-O3 -DNDEBUG`, with AVX2 enabled for the AVX2 translation unit.
 
 The table gives ranges of medians from two alternating-order `priority` comparisons. All rows
-use a worker budget of one and capacity 1,024. The selected forced plan was the quickest eligible
-forced scan for these queries in both comparisons.
+use a worker budget of one and capacity 1,024. The selected index scan was the fastest forced
+scan for these queries in both comparisons.
 
 | Fixture | Original auto (µs) | Updated auto (µs) | Updated forced index (µs) |
 |---|---:|---:|---:|
@@ -1014,12 +1035,14 @@ ranges, four devices and two worker budgets. The harness verifies `COUNT` and `S
 reference and checks how timings vary when the repetition count is doubled.
 
 The twelve absent-device cases went from 0.464–1.186 µs to 0.023–0.072 µs, comparing the
-per-case medians. Across all forty-eight equality cases, median auto latency divided by the best
-eligible forced median in the same run moved from 1.57 to 1.19. The 90th percentile moved from
-24.89 to 2.42. Among the thirty-six cases with matches, the median ratio moved from 1.33 to 1.25
-and the 90th percentile moved from 2.14 to 2.45. This ratio uses sampled timings as an empirical
-best and can fall below one when the samples vary. The same forced configurations also showed
-substantial across-run drift, which limits conclusions about dense equality and narrow ranges.
+per-case medians. The holdout script applies the Experiment 6 candidate-count filter and keeps
+forced zone-map scans for equality in both versions, even though updated auto cannot choose them.
+Across all forty-eight equality cases, the median auto/best ratio moved from 1.57 to 1.19
+and the 90th percentile from 24.89 to 2.42. Among the thirty-six cases with matches,
+the median ratio moved from 1.33 to 1.26 and the 90th percentile from 2.14 to 2.45.
+This ratio uses sampled timings as an empirical best and can fall below one when the samples
+vary. Substantial drift in the same forced configurations across runs limits conclusions
+about dense equality and narrow ranges.
 
 Recompute the ratios from the archived CSVs by running this command from the repository root.
 
@@ -1043,12 +1066,12 @@ The original holdout outliers did not establish a repeatable regression.
 - **Candidate density.** In the original `priority` run, spreading 128 identical matches over
   1, 8, 32, 64 or 128 blocks gave serial forced-index medians of 1.12, 8.62, 29.04, 67.41 and
   135.24 µs. The zone map admitted all 128 blocks throughout.
-- **Parallel crossover.** The 16-block forced-zone case favored four workers over eight in
-  calibration (5.17 versus 8.97 µs) and favored eight in both alternating `priority` runs.
+- **Parallel crossover.** The 16-block forced-zone case favored budget 4 over 8 in
+  `baseline-calibrate.csv` (5.17 versus 8.97 µs) and budget 8 in both alternating `priority` runs.
   The large `exp5` scan of 4,096 blocks took 6.66, 3.46, 2.19 and 2.79 ms at budgets 1, 2, 4 and
-  8. The four- and eight-worker sample ranges overlapped. OMPT recorded teams of 1, 2, 4 and 8
-  when the selected scan had enough candidates, and three workers for a forced budget of four
-  or eight over three candidates.
+  8. The sample ranges for budgets 4 and 8 overlapped. In separate probes, OMPT recorded teams
+  of 2, 4 and 8 when enough candidates were available and three workers for a forced budget of
+  four or eight over three candidates. The driver reports one worker for a nonempty serial scan.
 - **Candidate placement.** At 64 candidate blocks, the original one-worker index medians were
   72 µs for contiguous IDs and 99 µs for random IDs. The sample ranges overlapped. Random
   placement was slightly faster at 2,048 candidates in both runs. These results leave the size

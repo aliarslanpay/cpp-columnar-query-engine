@@ -54,8 +54,9 @@ class BlockScanner {
 // - Workers: at most min(threads, block_count()) OpenMP threads.
 // - Scratch: when scratch_size() > 0, one buffer of scratch_size() elements is allocated per
 //   worker, at most min(threads, block_count()) buffers, before any parallel region. A buffer is
-//   used by one worker only. When scratch_size() == 0, nothing is allocated and every call
-//   receives an empty span. A failed allocation (std::bad_alloc) happens before any region.
+//   used by one worker only. When scratch_size() == 0, no scratch buffer is allocated and every
+//   call receives an empty span. The parallel path still allocates worker state. A failed
+//   allocation (std::bad_alloc) happens before any region.
 // - Inside the parallel region: no allocation and no exception. Each thread accumulates into its
 //   own partial, with no atomics, no critical sections and no writes to shared state. Partials
 //   are combined once, after the parallel loop. Keeping the per-thread partials on separate cache

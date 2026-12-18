@@ -54,8 +54,9 @@ as approximate.
   test fails each allocation of an append in turn and checks that the table is intact
   ([design](docs/DESIGN.md#append-only-maintenance),
   [test](tests/test_append_allocation.cpp)).
-- **Strategy choice.** The cost model is fitted from raw calibration data by a script, and its
-  choices are compared with every eligible forced plan
+- **Strategy choice.** A script fits the cost model from raw calibration data. Experiment 6
+  compares auto with the fastest forced scan within budget and the fastest scan eligible
+  under the original planner's candidate-count limit
   ([design](docs/DESIGN.md#automatic-strategy-selection),
   [Experiment 6](docs/MEASUREMENTS.md#experiment-6-automatic-plan-selection)).
 
@@ -74,7 +75,7 @@ as approximate.
     aggregate) block scans; the selection-vector filters have scalar and AVX2 versions, chosen
     at run time;
   - OpenMP block-parallel scans with per-thread partial results;
-  - an automatic mode that picks full, zone-map or index scan and a worker count from
+  - an automatic mode that picks full, zone-map or index scan and a worker limit from
     candidate-block counts with a calibrated heuristic cost model.
 - Append-only maintenance: exclusive appends extend the columns, zone maps and device index
   incrementally, with a strong exception guarantee.
@@ -206,16 +207,17 @@ are described in [docs/DESIGN.md](docs/DESIGN.md).
 - Every stored table keeps the sum of its positive amounts at most `INT64_MAX` and the sum of
   its negative amounts at least `INT64_MIN`, so no partial or total sum can overflow `int64_t`.
   Construction and append reject rows that would break this.
-- Parallel results and statistics do not depend on the worker count; the tests compare 1, 2, 4
-  and 8 workers.
+- `COUNT` and `SUM` are invariant across worker budgets. Scan statistics are also invariant for a
+  fixed strategy but can change when automatic execution selects a different strategy.
 - After every successful append, the columns, zone maps and index postings match a table
   built from scratch over the same rows. A failed append leaves the table unchanged.
 
 ## Archived measurements
 
-All numbers come from the raw files in [results/](results/), on one machine (Intel Core
-i7-11800H, WSL2), with warm caches and five samples per configuration. Conditions, commands and
-the full tables are in [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md). See the
+The raw files in [results/](results/) come from one machine (Intel Core i7-11800H, WSL2) with
+warm caches. The v0.1 scan medians below and Phase 7 query medians use five samples each.
+The controlled `priority` comparisons use seven. Conditions, commands and the full tables
+are in [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md). See the
 [controlled scan validation](docs/MEASUREMENTS.md#controlled-scan-validation) for the comparison
 of the original planner with automatic equality scans that use the device index for discovery.
 
