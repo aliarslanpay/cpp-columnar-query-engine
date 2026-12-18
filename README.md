@@ -209,3 +209,9 @@ nanoseconds per query:
 ## Not done
 
 - Updates, deletes, persistence, SQL and multi-predicate queries (out of scope).
+
+## License
+
+This project is licensed under the [MIT License](LICENSE). Third-party dependencies remain
+subject to their respective licenses. GoogleTest is not included in this repository: it is
+fetched when the tests are configured and remains independently licensed under BSD-3-Clause.
