@@ -56,9 +56,14 @@ set(cqe_parallel_test_filter "*")
 if(CQE_AVX2)
   set(cqe_parallel_test_filter "*-StrategyExecution.RejectsAvx2WithoutSupport")
 endif()
+# LLVM's OpenMP runtime first sizes its team arrays for twice the larger of the processor count
+# and OMP_NUM_THREADS. If a later region needs a larger team, libomp 18 leaks the old per-thread
+# dispatch buffers while growing the arrays, and LeakSanitizer reports them. The 16-thread tests
+# cause this with fewer than 8 processors. OMP_NUM_THREADS=16 makes the arrays large enough from
+# the start. It changes no team size, because every tested region requests its own.
 gtest_discover_tests(cqe_parallel_tests DISCOVERY_MODE PRE_TEST NO_PRETTY_VALUES
   TEST_FILTER "${cqe_parallel_test_filter}"
-  PROPERTIES LABELS openmp)
+  PROPERTIES LABELS openmp ENVIRONMENT OMP_NUM_THREADS=16)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME bench.analyze
